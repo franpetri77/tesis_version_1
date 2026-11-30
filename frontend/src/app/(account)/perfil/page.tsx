@@ -27,8 +27,11 @@ export default function ProfilePage() {
   const [successMessage, setSuccessMessage] = useState("");
   const [error, setError]             = useState("");
 
-  // Redirigir si no está autenticado
+  // Redirigir si no está autenticado, después del montaje (ver /perfil/pedidos).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
+    if (!mounted) return;
     if (!isAuthenticated) {
       router.push("/login");
       return;
@@ -41,7 +44,7 @@ export default function ProfilePage() {
         phone:      user.phone      ?? "",
       });
     }
-  }, [isAuthenticated, user, router]);
+  }, [mounted, isAuthenticated, user, router]);
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const { name, value } = e.target;
@@ -78,7 +81,7 @@ export default function ProfilePage() {
     }
   }
 
-  if (!user) return null;
+  if (!mounted || !user) return null;
 
   return (
     <div className="space-y-6">

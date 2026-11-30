@@ -92,10 +92,12 @@ export default function AddressesPage() {
   const [successMessage, setSuccessMessage]   = useState("");
   const [errorMessage, setErrorMessage]       = useState("");
 
-  // Redirigir si no hay sesión activa
+  // Redirigir si no hay sesión activa, después del montaje (ver /perfil/pedidos).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    if (!isAuthenticated) router.push("/login");
-  }, [isAuthenticated, router]);
+    if (mounted && !isAuthenticated) router.push("/login");
+  }, [mounted, isAuthenticated, router]);
 
   // Limpiar mensajes de feedback automáticamente
   useEffect(() => {
@@ -207,7 +209,7 @@ export default function AddressesPage() {
     saveMutation.mutate(form);
   }
 
-  if (!isAuthenticated || !user) return null;
+  if (!mounted || !isAuthenticated || !user) return null;
 
   return (
     <div className="space-y-6">

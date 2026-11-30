@@ -627,15 +627,30 @@ interface MostVisitedRow extends RowDataPacket {
 // Rango de fechas opcional; sin rango = histórico completo.
 // -----------------------------------------------
 reportsRouter.get("/most-visited-products", castAuth, requirePanelAccess, async (req, res) => {
-  const limit = Math.min(Number(req.query.limit ?? 10), 100);
+  const requested = Number(req.query.limit ?? 10);
+  const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 100) : 10;
   const { from, to } = req.query as { from?: string; to?: string };
+
+  // Mismas reglas de fecha que R02 y R03: formato AAAA-MM-DD, desde ≤ hasta
+  // y "hasta" inclusivo. Un rango inválido es un error (400), no un período
+  // sin visitas.
+  try {
+    if (from && to) validateTrendInput(from, to, "month");
+    else if (from || to) validateTrendInput((from ?? to)!, (from ?? to)!, "day");
+  } catch (error) {
+    if (error instanceof TrendInputError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
 
   // Las condiciones de fecha van en el ON del LEFT JOIN para no convertirlo
   // en INNER JOIN al usar WHERE sobre una columna de la tabla derecha.
   const dateConditions: string[] = [];
   const dateParams: string[] = [];
   if (from) { dateConditions.push("pv.created_at >= ?"); dateParams.push(from); }
-  if (to)   { dateConditions.push("pv.created_at <= ?"); dateParams.push(`${to}T23:59:59`); }
+  if (to)   { dateConditions.push("pv.created_at < ?"); dateParams.push(nextDay(to)); }
 
   const extraOn = dateConditions.length > 0 ? ` AND ${dateConditions.join(" AND ")}` : "";
 

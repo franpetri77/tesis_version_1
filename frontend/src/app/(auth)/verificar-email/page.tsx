@@ -1,17 +1,24 @@
 // =============================================
 // PÁGINA: RESULTADO DE VERIFICACIÓN DE EMAIL
-// El backend redirige acá tras procesar el token:
+// El correo enlaza a /verificar-email?token=…: la página entrega el token al
+// backend, que lo valida y vuelve acá con el resultado:
 //   /verificar-email?status=ok | invalid | error
 // =============================================
 
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CheckCircle2, XCircle, ArrowRight } from "lucide-react";
 
 interface PageProps {
-  searchParams: { status?: string };
+  searchParams: { status?: string; token?: string };
 }
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+
 export default function VerifyEmailPage({ searchParams }: PageProps) {
+  if (searchParams.token && !searchParams.status) {
+    redirect(`${API_URL}/auth/verify-email?token=${encodeURIComponent(searchParams.token)}`);
+  }
   const status = searchParams.status ?? "invalid";
   const ok = status === "ok";
 

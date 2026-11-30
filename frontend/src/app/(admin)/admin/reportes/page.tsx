@@ -27,6 +27,7 @@ import {
   getTopProducts,
   getWorstProducts,
   getMostVisitedProducts,
+  ReportRequestError,
   type AdminMetrics,
   type SalesMetrics,
   type TopProduct,
@@ -48,6 +49,12 @@ function firstDayOfMonth(): string {
 
 function today(): string {
   return new Date().toISOString().split("T")[0]!;
+}
+
+// Un filtro rechazado (400) muestra el motivo del backend; cualquier otro
+// error conserva el aviso de conexión.
+function reportFailure(error: unknown, fallback: string): string {
+  return error instanceof ReportRequestError && error.status === 400 ? error.message : fallback;
 }
 
 // -----------------------------------------------
@@ -89,6 +96,7 @@ export default function AdminReportsPage() {
     data: salesReport,
     isLoading: loadingSales,
     isError: errorSales,
+    error: salesError,
     refetch: refetchSales,
   } = useQuery<SalesMetrics>({
     queryKey: ["report-sales", dateFrom, dateTo],
@@ -129,6 +137,7 @@ export default function AdminReportsPage() {
     data: mostVisited,
     isLoading: loadingVisits,
     isError: errorVisits,
+    error: visitsError,
     refetch: refetchVisits,
   } = useQuery<MostVisitedProduct[]>({
     queryKey: ["report-most-visited", visitFrom, visitTo],
@@ -287,8 +296,8 @@ export default function AdminReportsPage() {
 
         {/* Cards de métricas del período */}
         {errorSales ? (
-          <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-4 text-sm text-slate-500">
-            No se pudo conectar con el backend.
+          <div role="alert" className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-4 text-sm text-slate-500">
+            {reportFailure(salesError, "No se pudo conectar con el backend.")}
           </div>
         ) : loadingSales ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -579,7 +588,7 @@ export default function AdminReportsPage() {
         </div>
 
         {errorVisits ? (
-          <p className="px-5 py-8 text-center text-slate-400 text-sm">Backend no disponible.</p>
+          <p role="alert" className="px-5 py-8 text-center text-slate-400 text-sm">{reportFailure(visitsError, "Backend no disponible.")}</p>
         ) : loadingVisits ? (
           <div className="divide-y divide-slate-100">
             {Array.from({ length: 5 }).map((_, i) => (

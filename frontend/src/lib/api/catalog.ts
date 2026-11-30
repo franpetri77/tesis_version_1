@@ -5,7 +5,7 @@
 // Reemplaza las funciones de directus/collections.ts
 // =============================================
 
-import { apiGet } from "./client";
+import { apiFetch, apiGet } from "./client";
 import type { Product, Category, ProductTag, CatalogFilters } from "@/types";
 
 // -----------------------------------------------
@@ -65,11 +65,13 @@ export async function getPublicProducts(filters: CatalogFilters = {}): Promise<{
 
 /**
  * Obtiene el detalle completo de un producto por su slug.
- * Usado en la página de detalle de producto.
+ * Usado en la página de detalle de producto. Sin caché de datos de Next:
+ * precio, stock y estado tienen que ser los vigentes (el carrito toma el
+ * precio de la ficha y un producto desactivado no debe seguir visible).
  */
 export async function getProductBySlug(slug: string): Promise<Product | undefined> {
   try {
-    const res = await apiGet<Product>(`/catalog/products/${slug}`);
+    const res = await apiFetch<Product>(`/catalog/products/${slug}`, { method: "GET", cache: "no-store" });
     return res.data;
   } catch {
     return undefined;

@@ -6,7 +6,7 @@
 // Usa TanStack Query para cacheo y skeleton de carga.
 // =============================================
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -22,10 +22,14 @@ export default function OrdersPage() {
   const router = useRouter();
   const { user, isAuthenticated } = useAuthStore();
 
-  // Redirigir si no hay sesión activa
+  // Redirigir si no hay sesión activa. Se espera al montaje: durante la
+  // hidratación el store todavía muestra la sesión vacía del servidor y
+  // recargar la página mandaba siempre al login.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    if (!isAuthenticated) router.push("/login");
-  }, [isAuthenticated, router]);
+    if (mounted && !isAuthenticated) router.push("/login");
+  }, [mounted, isAuthenticated, router]);
 
   // Obtener los pedidos del usuario desde el backend
   const { data: orders, isLoading } = useQuery<Order[]>({
@@ -34,7 +38,7 @@ export default function OrdersPage() {
     enabled: Boolean(user?.id),
   });
 
-  if (!isAuthenticated || !user) return null;
+  if (!mounted || !isAuthenticated || !user) return null;
 
   return (
     <div className="space-y-6">

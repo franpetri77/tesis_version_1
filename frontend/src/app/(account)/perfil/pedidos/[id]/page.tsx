@@ -6,7 +6,7 @@
 // ítems, montos, método de entrega y estado.
 // =============================================
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -81,10 +81,12 @@ export default function OrderDetailPage() {
   const { user, isAuthenticated } = useAuthStore();
   const orderId = params.id as string;
 
-  // Redirigir si no hay sesión activa
+  // Redirigir si no hay sesión activa, después del montaje (ver /perfil/pedidos).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    if (!isAuthenticated) router.push("/login");
-  }, [isAuthenticated, router]);
+    if (mounted && !isAuthenticated) router.push("/login");
+  }, [mounted, isAuthenticated, router]);
 
   // Obtener el detalle del pedido
   const { data: order, isLoading, isError } = useQuery<Order>({
@@ -93,7 +95,7 @@ export default function OrderDetailPage() {
     enabled: Boolean(user?.id && orderId),
   });
 
-  if (!isAuthenticated || !user) return null;
+  if (!mounted || !isAuthenticated || !user) return null;
 
   // Error: pedido no encontrado o sin acceso
   if (isError) {

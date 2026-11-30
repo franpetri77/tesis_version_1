@@ -199,6 +199,19 @@ export async function deleteProduct(id: string): Promise<void> {
 // =============================================
 
 /**
+ * Error de un reporte con el motivo que informó el backend. Un 400 es un
+ * filtro inválido (por ejemplo, rango invertido) y no una falta de conexión.
+ */
+export class ReportRequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+async function reportError(res: Response, fallback: string): Promise<ReportRequestError> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  return new ReportRequestError(res.status, body.error ?? fallback);
+}
+
+/**
  * Reporte de ventas por período
  */
 export async function getSalesReport(from: string, to: string): Promise<SalesMetrics> {
@@ -209,7 +222,7 @@ export async function getSalesReport(from: string, to: string): Promise<SalesMet
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     }
   );
-  if (!res.ok) throw new Error("Error al obtener el reporte de ventas");
+  if (!res.ok) throw await reportError(res, "Error al obtener el reporte de ventas");
   return res.json() as Promise<SalesMetrics>;
 }
 
@@ -367,7 +380,7 @@ export async function getMostVisitedProducts(
     `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}/reports/most-visited-products?${params}`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} }
   );
-  if (!res.ok) throw new Error("Error al obtener productos más visitados");
+  if (!res.ok) throw await reportError(res, "Error al obtener productos más visitados");
   const data = await res.json() as { data: MostVisitedProduct[] };
   return data.data;
 }

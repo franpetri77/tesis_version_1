@@ -12,7 +12,8 @@ import type { RowDataPacket } from "mysql2";
 import db from "../db/database";
 import { requireAuth } from "./auth";
 import {
-  REPORT_TIMEZONE, SALE_STATUSES_SQL, TrendInputError, computeTrend, nextDay, todayInReportZone, validateTrendInput,
+  REPORT_DAY_START_SQL, REPORT_TIMEZONE, SALE_STATUSES_SQL, TrendInputError, computeTrend, nextDay, reportDaySql,
+  todayInReportZone, validateTrendInput,
   type TrendRow,
 } from "../services/salesTrend";
 import { requirePanelAccess } from "../middleware/roles";
@@ -85,9 +86,9 @@ reportsRouter.get("/sales", async (req, res) => {
   try {
     const { from, to } = req.query as { from?: string; to?: string };
 
-    // Fechas por defecto: primer día del mes actual hasta hoy
-    const today = new Date().toISOString().split("T")[0];
-    const firstOfMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-01`;
+    // Fechas por defecto: primer día del mes actual hasta hoy, en hora de Córdoba
+    const today = todayInReportZone();
+    const firstOfMonth = `${today.slice(0, 7)}-01`;
     const dateFrom = from ?? firstOfMonth;
     const dateTo = to ?? today;
     // Fechas inclusivas para el usuario: desde el inicio del primer día hasta
@@ -98,8 +99,8 @@ reportsRouter.get("/sales", async (req, res) => {
       `SELECT SUM(total) as revenue, COUNT(*) as count
        FROM orders
        WHERE status IN (${SALE_STATUSES_SQL})
-         AND created_at >= ?
-         AND created_at < ?`,
+         AND created_at >= ${REPORT_DAY_START_SQL}
+         AND created_at < ${REPORT_DAY_START_SQL}`,
       [dateFrom, nextDay(dateTo)]
     );
     const row = rows[0];
@@ -272,10 +273,7 @@ reportsRouter.get("/users", async (_req, res) => {
 // -----------------------------------------------
 reportsRouter.get("/metrics", async (_req, res) => {
   try {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    // Formato compatible con DATETIME de MySQL
-    const todayStr = todayStart.toISOString().replace("T", " ").split(".")[0];
+    const today = todayInReportZone();
 
     // Métricas principales en una sola consulta agregada
     // Nota: MySQL requiere GROUP BY en subconsultas correlacionadas pero
@@ -286,11 +284,11 @@ reportsRouter.get("/metrics", async (_req, res) => {
          SUM(CASE WHEN status IN (${SALE_STATUSES_SQL}) THEN total ELSE 0 END) AS total_revenue,
          (SELECT COUNT(*) FROM products) AS total_products,
          (SELECT COUNT(*) FROM users) AS total_users,
-         SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS orders_today,
+         SUM(CASE WHEN created_at >= ${REPORT_DAY_START_SQL} THEN 1 ELSE 0 END) AS orders_today,
          (SELECT COUNT(*) FROM products WHERE stock_quantity > 0 AND stock_quantity <= 5) AS low_stock_count,
          (SELECT COUNT(*) FROM products WHERE stock_quantity <= 0) AS out_of_stock_count
        FROM orders`,
-      [todayStr]
+      [today]
     );
     const base = baseRows[0];
 
@@ -571,14 +569,14 @@ reportsRouter.get("/sales-trend", async (req, res) => {
     const itemId = by === "product" ? "p.id" : "COALESCE(c.id, 'sin-categoria')";
     const itemName = by === "product" ? "p.name" : "COALESCE(c.name, 'Sin categoría')";
     const [rows] = await db.query<(RowDataPacket & TrendRow)[]>(
-      `SELECT DATE_FORMAT(o.created_at, '%Y-%m-%d') AS day, o.status,
+      `SELECT ${reportDaySql("o.created_at")} AS day, o.status,
               ${itemId} AS item_id, ${itemName} AS item_name,
               SUM(oi.quantity) AS units
        FROM order_items oi
        JOIN orders o ON o.id = oi.order_id
        JOIN products p ON p.id = oi.product_id
        LEFT JOIN categories c ON c.id = p.category_id
-       WHERE o.created_at >= ? AND o.created_at < ?
+       WHERE o.created_at >= ${REPORT_DAY_START_SQL} AND o.created_at < ${REPORT_DAY_START_SQL}
          AND o.status IN (${SALE_STATUSES_SQL}, 'refunded')
          ${filters.map((f) => `AND ${f}`).join(" ")}
        GROUP BY day, o.status, item_id, item_name`,
@@ -649,8 +647,8 @@ reportsRouter.get("/most-visited-products", castAuth, requirePanelAccess, async 
   // en INNER JOIN al usar WHERE sobre una columna de la tabla derecha.
   const dateConditions: string[] = [];
   const dateParams: string[] = [];
-  if (from) { dateConditions.push("pv.created_at >= ?"); dateParams.push(from); }
-  if (to)   { dateConditions.push("pv.created_at < ?"); dateParams.push(nextDay(to)); }
+  if (from) { dateConditions.push(`pv.created_at >= ${REPORT_DAY_START_SQL}`); dateParams.push(from); }
+  if (to)   { dateConditions.push(`pv.created_at < ${REPORT_DAY_START_SQL}`); dateParams.push(nextDay(to)); }
 
   const extraOn = dateConditions.length > 0 ? ` AND ${dateConditions.join(" AND ")}` : "";
 

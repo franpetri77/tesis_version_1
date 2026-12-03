@@ -16,6 +16,19 @@ export type TrendGroup = "day" | "week" | "month";
 // Córdoba. Un período que termina hoy o después todavía no cerró.
 export const REPORT_TIMEZONE = "America/Argentina/Cordoba";
 
+// Córdoba no tiene horario de verano: el desfase es fijo. Las columnas DATETIME
+// guardan la hora de la sesión de MySQL (UTC en muchos servidores), así que los
+// límites y la agrupación por día se convierten de forma explícita (RG02). Con
+// desfases numéricos, CONVERT_TZ no necesita las tablas de zonas de MySQL.
+const REPORT_UTC_OFFSET = "-03:00";
+
+/** Inicio de un día de Córdoba (parámetro AAAA-MM-DD) en la hora en que guarda MySQL. */
+export const REPORT_DAY_START_SQL = `CONVERT_TZ(?, '${REPORT_UTC_OFFSET}', @@session.time_zone)`;
+
+/** Día de Córdoba (AAAA-MM-DD) de una columna DATETIME. */
+export const reportDaySql = (column: string): string =>
+  `DATE_FORMAT(CONVERT_TZ(${column}, @@session.time_zone, '${REPORT_UTC_OFFSET}'), '%Y-%m-%d')`;
+
 export function todayInReportZone(now: Date = new Date()): string {
   // en-CA formatea como AAAA-MM-DD
   return new Intl.DateTimeFormat("en-CA", { timeZone: REPORT_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);

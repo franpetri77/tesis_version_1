@@ -42,13 +42,16 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 // -----------------------------------------------
 // Helpers de fecha
 // -----------------------------------------------
-function firstDayOfMonth(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+// Día de Córdoba, el mismo corte que usan los reportes del backend. en-CA
+// formatea como AAAA-MM-DD.
+function today(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
 }
 
-function today(): string {
-  return new Date().toISOString().split("T")[0]!;
+function firstDayOfMonth(): string {
+  return `${today().slice(0, 7)}-01`;
 }
 
 // Un filtro rechazado (400) muestra el motivo del backend; cualquier otro

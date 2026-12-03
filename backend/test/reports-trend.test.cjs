@@ -102,6 +102,8 @@ test('fechas fuera del rango se descartan', () => {
 });
 
 // ── Endpoints ──────────────────────────────────────────────────────────────
+// D06: inicio de un día de Córdoba en la hora en que guarda MySQL.
+const DAY_START = "CONVERT_TZ(?, '-03:00', @@session.time_zone)";
 test('/sales-trend exige rol admin', async () => {
   assert.equal((await get('/reports/sales-trend', null)).status, 401);
   assert.equal((await get('/reports/sales-trend', customer)).status, 403);
@@ -113,7 +115,8 @@ test('/sales-trend: fechas inclusivas, estados de venta + reembolsados, filtros 
   assert.equal(r.status, 200);
   const q = queries[0];
   assert.deepEqual(q.params, ['2026-09-01', '2026-11-11', 'c1']);
-  assert.match(q.sql, /o\.created_at >= \? AND o\.created_at < \?/);
+  assert.ok(q.sql.includes(`o.created_at >= ${DAY_START} AND o.created_at < ${DAY_START}`), q.sql);
+  assert.ok(q.sql.includes("DATE_FORMAT(CONVERT_TZ(o.created_at, @@session.time_zone, '-03:00'), '%Y-%m-%d') AS day"), q.sql);
   assert.match(q.sql, /'paid','processing','ready_to_ship','shipped','delivered', 'refunded'/);
   assert.match(q.sql, /AND p\.category_id = \?/);
   assert.ok(!q.sql.includes("'c1'"), 'el filtro no se concatena en el SQL');
@@ -136,7 +139,7 @@ test('/sales: incluye ready_to_ship, fechas inclusivas y 400 ante rango inválid
   assert.equal(r.status, 200);
   assert.match(queries[0].sql, /status IN \('paid','processing','ready_to_ship','shipped','delivered'\)/);
   assert.deepEqual(queries[0].params, ['2026-11-01', '2026-11-11']);
-  assert.match(queries[0].sql, /created_at < \?/);
+  assert.ok(queries[0].sql.includes(`created_at >= ${DAY_START} AND created_at < ${DAY_START}`), queries[0].sql);
   assert.equal(r.body.metrics.average_order_value, 500);
   queries = [];
   assert.equal((await get('/reports/sales?from=2026-11-10&to=2026-11-01')).status, 400);
@@ -148,6 +151,19 @@ test('/top-products y /metrics cuentan ready_to_ship', async () => {
   queries = []; nextRows = [{}];
   await get('/reports/metrics');
   assert.match(queries[0].sql, /status IN \('paid','processing','ready_to_ship','shipped','delivered'\) THEN total/);
+});
+test('D06: R01, el período por defecto de R03 y los pedidos de hoy cortan por día de Córdoba', async (t) => {
+  await get('/reports/most-visited-products?from=2026-08-10&to=2026-08-10');
+  assert.ok(queries[0].sql.includes(`pv.created_at >= ${DAY_START} AND pv.created_at < ${DAY_START}`), queries[0].sql);
+  assert.deepEqual(queries[0].params.slice(0, 2), ['2026-08-10', '2026-08-11']);
+  // 01/12 01:30 UTC todavía es 30/11 en Córdoba.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 1, 1, 30) });
+  queries = []; nextRows = [{ revenue: 0, count: 0 }];
+  assert.deepEqual((await get('/reports/sales')).body.period, { from: '2026-11-01', to: '2026-11-30' });
+  queries = []; nextRows = [{}];
+  await get('/reports/metrics');
+  assert.ok(queries[0].sql.includes(`created_at >= ${DAY_START} THEN 1`), queries[0].sql);
+  assert.deepEqual(queries[0].params, ['2026-11-30']);
 });
 test('/worst-products suma sólo ítems de pedidos admitidos (subconsulta filtrada, no filtro en el JOIN)', async () => {
   await get('/reports/worst-products?limit=5');

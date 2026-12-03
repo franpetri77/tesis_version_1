@@ -177,7 +177,10 @@ test('consulta de auditoría: filtros por usuario, entidad y fechas inclusivas; 
   await call('GET', '/admin/audit-logs?user_id=u-admin&entity_type=order&entity_id=o1&from=2026-11-01&to=2026-11-18');
   const sel = q.find(x => x.sql.includes('FROM audit_logs al LEFT JOIN users u'));
   assert.deepEqual(sel.p.slice(0, 5), ['order', 'u-admin', 'o1', '2026-11-01', '2026-11-18']);
-  assert.match(sel.sql, /al\.created_at < DATE_ADD\(\?, INTERVAL 1 DAY\)/);
+  // D07: el día del filtro es el de Córdoba.
+  const start = "CONVERT_TZ(?, '-03:00', @@session.time_zone)";
+  assert.ok(sel.sql.includes(`al.created_at >= ${start}`), sel.sql);
+  assert.ok(sel.sql.includes(`al.created_at < DATE_ADD(${start}, INTERVAL 1 DAY)`), sel.sql);
   assert.match(sel.sql, /LEFT JOIN orders o ON o\.id = al\.entity_id AND al\.entity_type = 'order'/);
   q = [];
   assert.equal((await call('GET', '/admin/audit-logs?from=18/11/2026')).status, 400);

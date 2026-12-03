@@ -9,7 +9,7 @@
 import Link from "next/link";
 import { ShoppingBag, TrendingUp, Package, Users, ArrowRight, Clock } from "lucide-react";
 import { Badge, ORDER_STATUS_VARIANT, ORDER_STATUS_LABEL } from "@/components/ui/Badge";
-import { formatPrice, formatDateTime } from "@/lib/utils/format";
+import { formatPrice, formatDateTime, parseServerDate, storeDay } from "@/lib/utils/format";
 import type { Order, Product } from "@/types";
 import { useAdminData } from "@/lib/api/useAdminData";
 
@@ -19,21 +19,20 @@ export function DashboardView() {
   // Mientras falte cualquiera de las dos fuentes, las métricas no se muestran como cero.
   const metricsLoading = loading || productsLoading;
 
-  // Calcular métricas
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // Calcular métricas por día y mes de Córdoba, igual que los reportes
+  const today = storeDay();
 
   const ordersToday = allOrders.filter((o) => {
     if (!o.created_at) return false;
-    return new Date(o.created_at) >= today;
+    return storeDay(parseServerDate(o.created_at)) >= today;
   });
 
-  const thisMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const thisMonth = `${today.slice(0, 7)}-01`;
   const salesThisMonth = allOrders
     .filter((o) => {
       if (!["paid", "processing", "ready_to_ship", "shipped", "delivered"].includes(o.status)) return false;
       if (!o.created_at) return false;
-      return new Date(o.created_at) >= thisMonth;
+      return storeDay(parseServerDate(o.created_at)) >= thisMonth;
     })
     .reduce((sum, o) => sum + (o.total ?? 0), 0);
 

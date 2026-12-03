@@ -16,6 +16,7 @@ import { OrderStatusError, allowedTransitions, changeOrderStatus, ORDER_STATUS_L
 import { promotionsRouter } from "./promotions";
 import { productCsvRouter } from "./productCsv";
 import { diffFields, logAudit, withTransaction } from "../services/audit";
+import { REPORT_DAY_START_SQL } from "../services/salesTrend";
 import type { PoolConnection } from "mysql2/promise";
 import { dispatch, notifyLowStock, notifyNewProduct, notifyPriceDrop } from "../services/notifications";
 import { adminChatRouter } from "./chat";
@@ -906,14 +907,14 @@ adminRouter.get("/audit-logs", async (req, res) => {
   if (entity_type) { conditions.push("al.entity_type = ?"); params.push(entity_type); }
   if (user_id)     { conditions.push("al.user_id = ?");     params.push(user_id); }
   if (entity_id)   { conditions.push("al.entity_id = ?");   params.push(entity_id); }
-  // Fechas inclusivas (AAAA-MM-DD): desde el inicio del primer día hasta antes del día siguiente al último.
+  // Fechas inclusivas (AAAA-MM-DD, día de Córdoba): desde el inicio del primer día hasta antes del día siguiente al último.
   const isDay = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
   if ((from && !isDay(from)) || (to && !isDay(to))) {
     res.status(400).json({ error: "Las fechas deben tener el formato AAAA-MM-DD" });
     return;
   }
-  if (from) { conditions.push("al.created_at >= ?"); params.push(from); }
-  if (to)   { conditions.push("al.created_at < DATE_ADD(?, INTERVAL 1 DAY)"); params.push(to); }
+  if (from) { conditions.push(`al.created_at >= ${REPORT_DAY_START_SQL}`); params.push(from); }
+  if (to)   { conditions.push(`al.created_at < DATE_ADD(${REPORT_DAY_START_SQL}, INTERVAL 1 DAY)`); params.push(to); }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 

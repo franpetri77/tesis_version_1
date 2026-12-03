@@ -16,6 +16,24 @@ export function formatPrice(amount: number): string {
   }).format(amount);
 }
 
+// La tienda opera en hora de Córdoba, también si el navegador está en otra zona.
+const STORE_TIMEZONE = "America/Argentina/Cordoba";
+
+/**
+ * Interpreta una fecha del backend. Las columnas DATETIME llegan sin zona
+ * ("2026-08-11 01:00:00") y están en UTC; las ISO con zona se respetan.
+ */
+export function parseServerDate(value: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value) ? `${value.replace(" ", "T")}Z` : value);
+}
+
+/** Día de Córdoba en formato AAAA-MM-DD. */
+export function storeDay(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: STORE_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(date);
+}
+
 /**
  * Formatea una fecha ISO a formato legible en español.
  * Ejemplo: formatDate("2024-01-15T10:30:00Z") → "15 de enero de 2024"
@@ -25,7 +43,8 @@ export function formatDate(dateStr: string): string {
     year: "numeric",
     month: "long",
     day: "numeric",
-  }).format(new Date(dateStr));
+    timeZone: STORE_TIMEZONE,
+  }).format(parseServerDate(dateStr));
 }
 
 /**
@@ -39,7 +58,8 @@ export function formatDateTime(dateStr: string): string {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(dateStr));
+    timeZone: STORE_TIMEZONE,
+  }).format(parseServerDate(dateStr));
 }
 
 /**

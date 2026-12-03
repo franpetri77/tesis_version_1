@@ -20,7 +20,7 @@ import {
   ArrowDown,
   Eye,
 } from "lucide-react";
-import { formatPrice } from "@/lib/utils/format";
+import { formatPrice, storeDay } from "@/lib/utils/format";
 import {
   getMetrics,
   getSalesReport,
@@ -42,13 +42,8 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 // -----------------------------------------------
 // Helpers de fecha
 // -----------------------------------------------
-// Día de Córdoba, el mismo corte que usan los reportes del backend. en-CA
-// formatea como AAAA-MM-DD.
-function today(): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(new Date());
-}
+// Día de Córdoba, el mismo corte que usan los reportes del backend.
+const today = (): string => storeDay();
 
 function firstDayOfMonth(): string {
   return `${today().slice(0, 7)}-01`;

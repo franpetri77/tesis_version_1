@@ -76,8 +76,7 @@ const mpClient = new MercadoPagoConfig({
 // Formato: TI-AAAAMMDD-XXXXXX (6 hex en mayúsculas)
 // -----------------------------------------------
 function generateOrderNumber(): string {
-  const d = new Date();
-  const date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const date = todayInCordoba().replace(/-/g, "");
   const suffix = randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
   return `TI-${date}-${suffix}`;
 }

@@ -55,4 +55,11 @@ const pool = mysql.createPool({
   keepAliveInitialDelay: 0,
 });
 
+// Las columnas DATETIME no guardan zona: toda sesión escribe y lee en UTC, sea
+// cual sea la zona del servidor. Los reportes convierten a Córdoba en SQL y el
+// frontend interpreta estas fechas como UTC (lib/utils/format.ts).
+pool.pool.on("connection", (connection) => {
+  connection.query("SET time_zone = '+00:00'");
+});
+
 export default pool;

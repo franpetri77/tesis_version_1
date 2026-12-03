@@ -118,6 +118,20 @@ export function buildPaymentItems(params: {
 }
 
 // -----------------------------------------------
+// Mercado Pago devuelve siempre los dos enlaces. El de sandbox sólo sirve con
+// credenciales "TEST-"; con las de una cuenta vendedora de prueba ("APP_USR-")
+// falla al abrirse y corresponde el enlace común.
+// -----------------------------------------------
+export function checkoutLinks(
+  pref: { init_point?: string | null; sandbox_init_point?: string | null },
+  accessToken = process.env.MP_ACCESS_TOKEN ?? ""
+): { init_point: string | null; sandbox_init_point: string | null } {
+  const init = pref.init_point ?? null;
+  const useSandbox = accessToken.trim().startsWith("TEST-") || !init;
+  return { init_point: init, sandbox_init_point: useSandbox ? pref.sandbox_init_point ?? null : null };
+}
+
+// -----------------------------------------------
 // Helper: crea la preferencia de pago en MP
 // Centraliza la llamada para que create-order y
 // create-preference (legado) la reutilicen.
@@ -157,8 +171,7 @@ async function buildMpPreference(params: {
   });
   return {
     preference_id: pref.id ?? null,
-    init_point: pref.init_point ?? null,
-    sandbox_init_point: pref.sandbox_init_point ?? null,
+    ...checkoutLinks(pref),
   };
 }
 

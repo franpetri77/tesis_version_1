@@ -140,6 +140,20 @@ test('descuenta al crear, guarda trazabilidad y usa precio del servidor y vencim
   assert.ok(Math.abs(new Date(preferenceBody.expiration_date_to) - Date.now() - 3600000) < 2000);
   assert.ok(preferenceBody.back_urls.pending.includes('/checkout/pendiente?order='));
 });
+test('D08: el enlace de pago sigue al tipo de credencial en ambos endpoints', async (t) => {
+  const previous = process.env.MP_ACCESS_TOKEN;
+  t.after(() => { if (previous === undefined) delete process.env.MP_ACCESS_TOKEN; else process.env.MP_ACCESS_TOKEN = previous; });
+  t.mock.method(mp.Preference.prototype, 'create', async () => ({ id: 'p', init_point: 'https://www.invalid/checkout', sandbox_init_point: 'https://sandbox.invalid/checkout' }));
+  const legacy = { order_number: 'ignorado', items: [{ id: 'a', title: 'x', quantity: 1, unit_price: 1 }], payer: { email: 'memory@example.invalid', name: 'Prueba', surname: 'Local' } };
+  // El frontend abre sandbox_init_point si existe; si no, init_point.
+  for (const [accessToken, opened] of [['APP_USR-vendedor-de-prueba', 'https://www.invalid/checkout'], ['TEST-credencial', 'https://sandbox.invalid/checkout']]) {
+    process.env.MP_ACCESS_TOKEN = accessToken;
+    const created = await create();
+    assert.equal(created.body.sandbox_init_point ?? created.body.init_point, opened);
+    const again = await post('/payments/create-preference', { ...legacy, order_id: created.body.order_id });
+    assert.equal(again.body.sandbox_init_point ?? again.body.init_point, opened);
+  }
+});
 test('la preferencia excluye efectivo y cajero en ambos endpoints', async () => {
   const { body: { order_id } } = await create();
   const expected = [{ id: 'ticket' }, { id: 'atm' }];

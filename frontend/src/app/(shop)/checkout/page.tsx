@@ -9,7 +9,7 @@
 // de la preferencia de pago no cambia.
 // =============================================
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -91,10 +91,32 @@ export default function CheckoutPage() {
   // redirecciones esperan al montaje: si no, recargar /checkout con sesión
   // y productos mandaba siempre al carrito.
   const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  const leavingForPayment = useRef(false);
 
   useEffect(() => {
-    if (!mounted) return;
+    setMounted(true);
+
+    function clearCartOnDeparture() {
+      if (leavingForPayment.current) useCartStore.getState().clearCart();
+    }
+
+    function resumeCheckout(event: PageTransitionEvent) {
+      if (event.persisted && leavingForPayment.current) {
+        leavingForPayment.current = false;
+        setIsProcessing(false);
+      }
+    }
+
+    window.addEventListener("pagehide", clearCartOnDeparture);
+    window.addEventListener("pageshow", resumeCheckout);
+    return () => {
+      window.removeEventListener("pagehide", clearCartOnDeparture);
+      window.removeEventListener("pageshow", resumeCheckout);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mounted || isProcessing) return;
     if (cart.items.length === 0) { router.push("/carrito"); return; }
     if (!isAuthenticated) {
       // Entrada directa sin sesión: volver al carrito y pedir el ingreso en
@@ -102,7 +124,7 @@ export default function CheckoutPage() {
       router.replace("/carrito");
       openModal("auth", { authTab: "intro", redirectTo: "/checkout" });
     }
-  }, [mounted, cart.items.length, isAuthenticated, router, openModal]);
+  }, [mounted, isProcessing, cart.items.length, isAuthenticated, router, openModal]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -214,21 +236,23 @@ export default function CheckoutPage() {
         error?: string;
       };
 
-      if (!res.ok || data.error) {
+      const paymentUrl = data.sandbox_init_point ?? data.init_point;
+      if (!res.ok || data.error || !paymentUrl) {
         setCheckoutError(data.error ?? "Error al procesar el pago");
         setIsProcessing(false);
         return;
       }
 
-      cart.clearCart();
-      window.location.href = data.sandbox_init_point ?? data.init_point!;
+      leavingForPayment.current = true;
+      window.location.assign(paymentUrl);
     } catch {
+      leavingForPayment.current = false;
       setCheckoutError("Error de conexión. Verificá tu internet e intentá de nuevo.");
       setIsProcessing(false);
     }
   }
 
-  if (!mounted || !isAuthenticated || cart.items.length === 0) return null;
+  if (!mounted || !isAuthenticated || (!isProcessing && cart.items.length === 0)) return null;
 
   const totalItems = cart.items.reduce((n, i) => n + i.quantity, 0);
   const savings = cart.items.reduce((acc, i) => {

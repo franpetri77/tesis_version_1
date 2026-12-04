@@ -153,7 +153,7 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
         <div className="flex items-end justify-between gap-4">
           <div className="flex items-center gap-3">
             <div>
-              <h1 className="titulo-display text-[1.65rem]">
+              <h1 id="productos" tabIndex={-1} className="titulo-display scroll-mt-28 text-[1.65rem]">
                 {pageTitle}
               </h1>
               <p className="text-[12px] text-slate-400 mt-0.5 font-medium">

@@ -217,7 +217,8 @@ function RegisterSuccessModal({ isOpen, firstName, email, onClose }: RegisterSuc
 
         {/* CTAs */}
         <div className="mt-5 flex flex-col gap-2">
-          <button
+          <Link
+            href="/catalogo#productos"
             onClick={onClose}
             className="w-full py-2.5 px-5 rounded-xl bg-brand-600 hover:bg-brand-700
                        text-white text-sm font-semibold transicion-ui shadow-sm
@@ -225,7 +226,7 @@ function RegisterSuccessModal({ isOpen, firstName, email, onClose }: RegisterSuc
           >
             Explorar el catálogo
             <ArrowRight className="w-4 h-4" />
-          </button>
+          </Link>
           <Link
             href="/perfil"
             onClick={onClose}

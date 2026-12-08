@@ -123,3 +123,33 @@ test('forgot-password y resend-verification: si el proveedor falla, responden ig
   assert.ok(logs.some((l) => l.includes('No se pudo enviar el correo de recuperación de contraseña')));
   assert.ok(logs.some((l) => l.includes('No se pudo enviar el correo de verificación')));
 });
+
+test('CU-20: verificación y recuperación sólo para cuentas de cliente, con la misma respuesta', async () => {
+  process.env.BREVO_API_KEY = 'k';
+  mockBrevo();
+  const users = [
+    { id: 'a1', email: 'admin@example.invalid', first_name: 'Ada', role: 'admin', email_verified: 0 },
+    { id: 'r1', email: 'lectura@example.invalid', first_name: 'Rita', role: 'readonly', email_verified: 0 },
+    { id: 'c1', email: 'cliente@example.invalid', first_name: 'Cleo', role: 'customer', email_verified: 0 },
+  ];
+  const tokens = [];
+  pool.query = async (sql, params) => {
+    if (/FROM users WHERE email = \?/.test(sql)) {
+      const onlyCustomers = /role = 'customer'/.test(sql);
+      return [users.filter((u) => u.email === params[0] && (!onlyCustomers || u.role === 'customer')), []];
+    }
+    if (/INSERT INTO auth_tokens/.test(sql)) tokens.push(params[1]);
+    return [{ affectedRows: 1 }, []];
+  };
+  const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  for (const email of users.map((u) => u.email)) {
+    for (const path of ['/auth/forgot-password', '/auth/resend-verification']) {
+      const r = await post(path, { email });
+      assert.equal(r.status, 200);
+      assert.deepEqual(await r.json(), { data: { sent: true } });
+    }
+  }
+  assert.deepEqual(tokens, ['c1', 'c1'], 'sólo la cuenta cliente recibe tokens');
+  assert.equal(calls.length, 2, 'sólo se envían los dos correos del cliente');
+  assert.ok(calls.every((c) => c.body.to[0].email === 'cliente@example.invalid'));
+});

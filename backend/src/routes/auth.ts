@@ -389,7 +389,8 @@ authRouter.post("/resend-verification", async (req, res) => {
 
   try {
     const [rows] = await db.query<DbUser[]>(
-      "SELECT id, first_name, email_verified FROM users WHERE email = ? LIMIT 1",
+      // CU-20: verificación sólo para cuentas de cliente
+      "SELECT id, first_name, email_verified FROM users WHERE email = ? AND role = 'customer' LIMIT 1",
       [normalizedEmail]
     );
     const user = rows[0];
@@ -422,7 +423,9 @@ authRouter.post("/forgot-password", async (req, res) => {
 
   try {
     const [rows] = await db.query<DbUser[]>(
-      "SELECT id, first_name FROM users WHERE email = ? LIMIT 1",
+      // CU-20: recuperación sólo para cuentas de cliente; las cuentas del
+      // personal no usan este flujo. La respuesta no cambia.
+      "SELECT id, first_name FROM users WHERE email = ? AND role = 'customer' LIMIT 1",
       [normalizedEmail]
     );
     const user = rows[0];

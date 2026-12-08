@@ -26,6 +26,7 @@ import { getMyAddresses } from "@/lib/api/account";
 import { formatPrice } from "@/lib/utils/format";
 import { STORE_ADDRESS } from "@/lib/chat/faq";
 import { SHIPPING_COST } from "@/lib/shipping";
+import { PROVINCES, addressError, normalizePostalCode } from "@/lib/address";
 import { cn } from "@/lib/utils/cn";
 import type { Address } from "@/types";
 
@@ -42,14 +43,6 @@ interface CheckoutFormData {
   postal_code: string;
   notes: string;
 }
-
-const PROVINCES = [
-  "CABA", "Buenos Aires", "Catamarca", "Chaco", "Chubut",
-  "Córdoba", "Corrientes", "Entre Ríos", "Formosa", "Jujuy",
-  "La Pampa", "La Rioja", "Mendoza", "Misiones", "Neuquén",
-  "Río Negro", "Salta", "San Juan", "San Luis", "Santa Cruz",
-  "Santa Fe", "Santiago del Estero", "Tierra del Fuego", "Tucumán",
-];
 
 const EMPTY_ADDRESS = { street: "", number: "", floor: "", apartment: "", city: "", province: "", postal_code: "" };
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 focus-visible:ring-offset-2 focus-visible:ring-offset-paper-50";
@@ -157,9 +150,10 @@ export default function CheckoutPage() {
     setForm((prev) => ({ ...prev, [name]: value }));
   }
 
-  function validateShippingForm(): boolean {
-    if (form.delivery_method === "pickup") return true;
-    return Boolean(form.street && form.number && form.city && form.province && form.postal_code);
+  /** Problema de la dirección de envío, o null si se puede seguir. */
+  function shippingFormError(): string | null {
+    if (form.delivery_method === "pickup") return null;
+    return addressError(form);
   }
 
   async function handleApplyCoupon() {
@@ -198,8 +192,9 @@ export default function CheckoutPage() {
     e.preventDefault();
     setCheckoutError("");
 
-    if (!validateShippingForm()) {
-      setCheckoutError("Completá todos los campos de envío requeridos.");
+    const shippingProblem = shippingFormError();
+    if (shippingProblem) {
+      setCheckoutError(shippingProblem);
       return;
     }
 
@@ -219,7 +214,7 @@ export default function CheckoutPage() {
             form.delivery_method === "shipping"
               ? { street: form.street, number: form.number, floor: form.floor,
                   apartment: form.apartment, city: form.city, province: form.province,
-                  postal_code: form.postal_code, country: "Argentina" }
+                  postal_code: normalizePostalCode(form.postal_code), country: "Argentina" }
               : null,
           coupon_code:     cart.coupon_code,
           subtotal:        cart.subtotal,

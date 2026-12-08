@@ -32,6 +32,7 @@ const pool = {
 };
 require.cache[require.resolve('../dist/db/database')] = { exports: { __esModule: true, default: pool } };
 process.env.JWT_SECRET = 't7-local-memory-test-only';
+process.env.EMAIL_DOMAIN_CHECK = 'off'; // los correos de prueba usan example.invalid
 delete process.env.SMTP_HOST;
 const { adminRouter } = require('../dist/routes/admin');
 const { reportsRouter } = require('../dist/routes/reports');

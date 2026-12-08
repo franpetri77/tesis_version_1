@@ -101,6 +101,22 @@ export function ProductReviews({ productId }: ProductReviewsProps) {
     },
   });
 
+  // ── ¿Puede reseñar? Sólo quien compró el producto, una vez ─────────────
+  const userId = useAuthStore((s) => s.user?.id);
+  const { data: eligibility, isError: eligibilityFailed } = useQuery<{ can_review: boolean; reason: "purchase_required" | "already_reviewed" | null }>({
+    queryKey: ["review-eligibility", productId, userId],
+    enabled: isAuthenticated && Boolean(userId),
+    queryFn: async () => {
+      const token = localStorage.getItem("tele_import_token");
+      const res = await fetch(`${API_URL}/catalog/products/${productId}/reviews/eligibility`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("No se pudo comprobar la reseña");
+      return res.json();
+    },
+  });
+
   // ── Envío de nueva reseña ───────────────────────────────────────────────
   const createReview = useMutation({
     mutationFn: async () => {
@@ -124,6 +140,7 @@ export function ProductReviews({ productId }: ProductReviewsProps) {
       setFormTitle("");
       setFormBody("");
       queryClient.invalidateQueries({ queryKey: ["product-reviews", productId] });
+      queryClient.invalidateQueries({ queryKey: ["review-eligibility", productId] });
     },
     onError: (err: Error) => {
       setFormError(err.message);
@@ -243,6 +260,22 @@ export function ProductReviews({ productId }: ProductReviewsProps) {
                 Tu reseña fue recibida y será publicada luego de ser revisada por el equipo.
               </p>
             </div>
+          ) : eligibility && !eligibility.can_review ? (
+            <div className="bg-slate-50 rounded-2xl border border-slate-100 p-6 text-center space-y-2">
+              <MessageSquare className="w-7 h-7 text-slate-300 mx-auto" aria-hidden="true" />
+              <p className="text-sm font-semibold text-slate-700">
+                {eligibility.reason === "already_reviewed"
+                  ? "Ya dejaste tu reseña"
+                  : "Las reseñas son de quienes compraron"}
+              </p>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                {eligibility.reason === "already_reviewed"
+                  ? "Se publica cuando el equipo la revisa."
+                  : "Cuando compres este producto y el pago se acredite, vas a poder dejar tu opinión."}
+              </p>
+            </div>
+          ) : !eligibility && !eligibilityFailed ? (
+            <div className="h-40 rounded-2xl border border-slate-100 bg-slate-50 motion-safe:animate-pulse" aria-hidden="true" />
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5">
               <h3 className="text-sm font-bold text-slate-900 mb-4">Dejá tu reseña</h3>

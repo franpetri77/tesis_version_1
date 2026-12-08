@@ -24,6 +24,8 @@ import type { RowDataPacket } from "mysql2";
 import { z } from "zod";
 import db from "../db/database";
 import { sendVerificationEmail, sendPasswordResetEmail } from "../services/mailer";
+import { addressError, normalizePostalCode } from "../services/address";
+import { emailDomainError } from "../services/emailDomain";
 import { loginSucceeded, releaseLoginAttempt, reserveLoginAttempt, takeEmailRequest } from "../services/rateLimit";
 
 export const authRouter = Router();
@@ -282,6 +284,12 @@ authRouter.post("/register", async (req, res) => {
 
     if (existing.length > 0) {
       res.status(409).json({ error: "Ya existe una cuenta con ese email" });
+      return;
+    }
+
+    const domainProblem = await emailDomainError(normalizedEmail);
+    if (domainProblem) {
+      res.status(400).json({ error: domainProblem });
       return;
     }
 
@@ -626,10 +634,9 @@ authRouter.post("/addresses", requireAuth, async (req, res) => {
   const { street, number, floor, apartment, city, province, postal_code, country, is_default } =
     req.body as Partial<DbAddress>;
 
-  if (!street || !number || !city || !province || !postal_code) {
-    res.status(400).json({
-      error: "Calle, número, ciudad, provincia y código postal son requeridos",
-    });
+  const problem = addressError({ street, number, city, province, postal_code });
+  if (problem) {
+    res.status(400).json({ error: problem });
     return;
   }
 
@@ -653,7 +660,7 @@ authRouter.post("/addresses", requireAuth, async (req, res) => {
         typeof apartment === "string" ? apartment.trim() : null,
         (city as string).trim(),
         (province as string).trim(),
-        (postal_code as string).trim(),
+        normalizePostalCode(postal_code),
         typeof country === "string" ? country.trim() : "Argentina",
         is_default ? 1 : 0,
       ]
@@ -680,10 +687,9 @@ authRouter.put("/addresses/:id", requireAuth, async (req, res) => {
   const { street, number, floor, apartment, city, province, postal_code, country, is_default } =
     req.body as Partial<DbAddress>;
 
-  if (!street || !number || !city || !province || !postal_code) {
-    res.status(400).json({
-      error: "Calle, número, ciudad, provincia y código postal son requeridos",
-    });
+  const problem = addressError({ street, number, city, province, postal_code });
+  if (problem) {
+    res.status(400).json({ error: problem });
     return;
   }
 
@@ -713,7 +719,7 @@ authRouter.put("/addresses/:id", requireAuth, async (req, res) => {
         typeof apartment === "string" ? apartment.trim() : null,
         (city as string).trim(),
         (province as string).trim(),
-        (postal_code as string).trim(),
+        normalizePostalCode(postal_code),
         typeof country === "string" ? country.trim() : "Argentina",
         is_default ? 1 : 0,
         id,

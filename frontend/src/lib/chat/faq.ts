@@ -34,7 +34,8 @@ export const BOT_GREETING = [
 
 export const STORE_HOURS = "lunes a viernes de 9 a 18 h";
 export const STORE_EMAIL = "ventas@teleimport.com.ar";
-export const STORE_ADDRESS = "Hipermercado Libertad Rodríguez del Busto (Córdoba)";
+// Dirección ficticia: es un proyecto académico y no debe señalar un local real.
+export const STORE_ADDRESS = "Pasaje Tele Import 100, Córdoba";
 
 export const FAQ: FaqItem[] = [
   {
@@ -42,7 +43,7 @@ export const FAQ: FaqItem[] = [
     question: "¿Cuánto cuesta el envío?",
     answer: [
       "Enviamos a todo el país. El costo del envío se muestra en el checkout, antes de pagar.",
-      `Si estás en Córdoba, también podés retirar tu pedido sin costo en el local del ${STORE_ADDRESS}.`,
+      `Si estás en Córdoba, también podés retirar tu pedido sin costo en nuestra sucursal: ${STORE_ADDRESS}.`,
     ],
     links: [{ label: "Ir al carrito", href: "/carrito" }],
   },
@@ -50,7 +51,7 @@ export const FAQ: FaqItem[] = [
     id: "retiro",
     question: "¿Puedo retirar en el local?",
     answer: [
-      `Sí. Estamos en el ${STORE_ADDRESS}. En el checkout elegí "Retiro en sucursal" y no pagás envío.`,
+      `Sí. Estamos en ${STORE_ADDRESS}. En el checkout elegí "Retiro en sucursal" y no pagás envío.`,
       `Cuando el pedido está listo te avisamos en la campana de tu cuenta. Atendemos de ${STORE_HOURS}.`,
     ],
   },

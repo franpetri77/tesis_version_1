@@ -30,37 +30,13 @@ import {
   deleteAddress,
   setDefaultAddress,
 } from "@/lib/api/account";
+import { PROVINCES, addressError, normalizePostalCode } from "@/lib/address";
 import type { Address } from "@/types";
 
 // -----------------------------------------------
-// Provincias de Argentina para el select
+// Provincias: lista compartida con el checkout (lib/address.ts)
 // -----------------------------------------------
-const ARGENTINIAN_PROVINCES = [
-  "Buenos Aires",
-  "Ciudad Autónoma de Buenos Aires",
-  "Catamarca",
-  "Chaco",
-  "Chubut",
-  "Córdoba",
-  "Corrientes",
-  "Entre Ríos",
-  "Formosa",
-  "Jujuy",
-  "La Pampa",
-  "La Rioja",
-  "Mendoza",
-  "Misiones",
-  "Neuquén",
-  "Río Negro",
-  "Salta",
-  "San Juan",
-  "San Luis",
-  "Santa Cruz",
-  "Santa Fe",
-  "Santiago del Estero",
-  "Tierra del Fuego",
-  "Tucumán",
-];
+const ARGENTINIAN_PROVINCES = PROVINCES;
 
 // -----------------------------------------------
 // Estado inicial del formulario de dirección
@@ -206,7 +182,9 @@ export default function AddressesPage() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMessage("");
-    saveMutation.mutate(form);
+    const problem = addressError(form);
+    if (problem) { setErrorMessage(problem); return; }
+    saveMutation.mutate({ ...form, city: form.city.trim(), postal_code: normalizePostalCode(form.postal_code) });
   }
 
   if (!mounted || !isAuthenticated || !user) return null;

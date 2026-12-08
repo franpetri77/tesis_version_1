@@ -4,16 +4,20 @@
 // COMPONENTE: PROMO BANNER — Mini carrusel de catálogo
 // Banner compacto horizontal con 3 slides promocionales.
 // Rotación automática cada 4s. Indicadores discretos.
-// Diseño premium tech con gradientes y detalles glassmorphism.
+// Cada slide lleva a un lugar distinto. Si el destino es la página que ya
+// está abierta, el botón baja hasta los productos en vez de no hacer nada.
+// Los textos describen lo que la tienda ofrece de verdad.
 // =============================================
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { isCurrentPage } from "@/lib/currentPage";
 import {
   ArrowRight,
-  Zap,
-  Truck,
-  Sparkles,
+  Star,
+  Store,
+  Building2,
 } from "lucide-react";
 
 interface PromoSlide {
@@ -35,11 +39,11 @@ interface PromoSlide {
 const slides: PromoSlide[] = [
   {
     id: 1,
-    icon: <Zap className="w-4 h-4" />,
-    tag: "Ofertas de la semana",
-    title: "Los mejores precios en tecnología",
-    subtitle: "Hasta 30 % OFF en productos seleccionados · Solo por tiempo limitado",
-    cta: "Ver ofertas",
+    icon: <Star className="w-4 h-4" />,
+    tag: "Destacados",
+    title: "Los productos que elegimos para vos",
+    subtitle: "Una selección del catálogo con stock disponible y garantía oficial",
+    cta: "Ver destacados",
     href: "/catalogo?destacados=true",
     gradient:
       "from-[#0f172a] via-[#1e3a5f] to-[#0f172a]",
@@ -51,11 +55,11 @@ const slides: PromoSlide[] = [
   },
   {
     id: 2,
-    icon: <Truck className="w-4 h-4" />,
-    tag: "Financiación disponible",
-    title: "Hasta 12 cuotas sin interés",
-    subtitle: "Envío rápido a todo el país · Medios de pago seguros y convenientes",
-    cta: "Más información",
+    icon: <Store className="w-4 h-4" />,
+    tag: "Envío o retiro",
+    title: "Envío a todo el país o retiro sin costo",
+    subtitle: "Pagás con Mercado Pago y elegís cómo recibir el pedido en el checkout",
+    cta: "Ver productos",
     href: "/catalogo",
     gradient:
       "from-[#0c1f15] via-[#0f3d28] to-[#0c1f15]",
@@ -67,12 +71,12 @@ const slides: PromoSlide[] = [
   },
   {
     id: 3,
-    icon: <Sparkles className="w-4 h-4" />,
-    tag: "Nuevos ingresos",
-    title: "Lo último en tecnología llegó",
-    subtitle: "Smart TVs, laptops ultradelgadas y accesorios · Beneficios exclusivos online",
-    cta: "Explorar novedades",
-    href: "/catalogo",
+    icon: <Building2 className="w-4 h-4" />,
+    tag: "Empresas y revendedores",
+    title: "Precios por volumen",
+    subtitle: "Pedí un presupuesto y te respondemos con una cotización a medida",
+    cta: "Pedir presupuesto",
+    href: "/presupuesto",
     gradient:
       "from-[#1a1030] via-[#2d1a54] to-[#1a1030]",
     accent: "violet",
@@ -96,6 +100,8 @@ export function PromoBanner() {
   const [current, setCurrent]             = useState(0);
   const [isTransitioning, setTransition]  = useState(false);
   const autoRef                           = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pathname                          = usePathname();
+  const search                            = useSearchParams().toString();
 
   // La barra de progreso es una animación CSS (ver .animate-promo-progress),
   // reiniciada con key={current}. Antes se actualizaba con un setInterval
@@ -209,7 +215,8 @@ export function PromoBanner() {
 
                 {/* CTA */}
                 <Link
-                  href={s.href}
+                  href={isCurrentPage(s.href, pathname, search) ? "#listado" : s.href}
+                  tabIndex={i === current ? undefined : -1}
                   className={[
                     "hidden sm:inline-flex flex-shrink-0 items-center gap-1.5",
                     "text-[11.5px] font-semibold text-white/90 hover:text-white",

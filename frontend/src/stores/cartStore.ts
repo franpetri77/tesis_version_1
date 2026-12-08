@@ -18,6 +18,8 @@ interface CartToast {
 interface CartState extends Cart {
   /** Cuenta a la que pertenece el carrito; null mientras es de invitado. */
   ownerId: string | null;
+  /** Productos de las cuentas que cerraron sesión en este navegador. */
+  savedCarts: Record<string, CartItem[]>;
   total_items: number;
   subtotal: number;
   total: number;
@@ -39,6 +41,17 @@ const initialState: Cart = {
   discount_amount: 0,
 };
 
+/** Junta dos listas de productos sin pasar el stock de cada uno. */
+function mergeItems(base: CartItem[], extra: CartItem[]): CartItem[] {
+  const merged = base.map((item) => ({ ...item }));
+  for (const item of extra) {
+    const same = merged.find((m) => m.product_id === item.product_id);
+    if (same) same.quantity = Math.min(same.quantity + item.quantity, item.product.stock_quantity);
+    else merged.push({ ...item });
+  }
+  return merged;
+}
+
 const initialToast: CartToast = {
   visible: false,
   productName: "",
@@ -50,22 +63,36 @@ export const useCartStore = create<CartState>()(
     (set, get) => ({
       ...initialState,
       ownerId: null,
+      savedCarts: {},
       total_items: 0,
       subtotal: 0,
       total: 0,
       toast: initialToast,
 
-      // Sólo un carrito de invitado puede pasar a una cuenta. Al salir o
-      // cambiar de usuario, se borran también cupón, totales y notificación.
+      // Al salir o cambiar de usuario, los productos de la cuenta anterior se
+      // guardan aparte y dejan de verse; cuando esa cuenta vuelve a ingresar
+      // en este navegador, los recupera. Un carrito de invitado pasa a la
+      // cuenta que ingresa (sumado al que tenía guardado). El cupón no se
+      // guarda: se vuelve a aplicar y validar en la próxima compra.
       syncOwner: (userId) => {
-        const previous = get().ownerId;
+        const { ownerId: previous, items, savedCarts } = get();
         if (previous === userId) return;
-        if (previous === null && userId !== null) {
-          set({ ownerId: userId, toast: initialToast });
-        } else {
-          get().clearCart();
-          set({ ownerId: userId });
+        const saved = { ...savedCarts };
+        if (previous !== null && items.length > 0) saved[previous] = items;
+        const restored = userId !== null ? saved[userId] ?? [] : [];
+        if (userId !== null) delete saved[userId];
+
+        if (previous === null && restored.length === 0) {
+          set({ ownerId: userId, savedCarts: saved, toast: initialToast });
+          return;
         }
+        const guestItems = previous === null ? items : [];
+        get().clearCart();
+        set({
+          ownerId: userId,
+          savedCarts: saved,
+          ...computeCartTotals({ ...initialState, items: mergeItems(restored, guestItems) }),
+        });
       },
 
       // Agrega un producto al carrito. Si ya existe, incrementa la cantidad.
@@ -215,9 +242,11 @@ export const useCartStore = create<CartState>()(
       version: 1,
       // El carrito anterior era global: no se puede atribuir con seguridad
       // a la cuenta actual. Se descarta una sola vez al actualizar.
-      migrate: (): Cart & { ownerId: string | null } => ({ ...initialState, ownerId: null }),
+      migrate: (): Cart & { ownerId: string | null; savedCarts: Record<string, CartItem[]> } =>
+        ({ ...initialState, ownerId: null, savedCarts: {} }),
       partialize: (state) => ({
         ownerId: state.ownerId,
+        savedCarts: state.savedCarts,
         items: state.items,
         coupon_code: state.coupon_code,
         discount_amount: state.discount_amount,

@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import db from "../db/database";
 import { requireAuth } from "./auth";
+import { addressError, normalizePostalCode } from "../services/address";
 import { todayInCordoba } from "../utils/businessDate";
 import {
   cancelPendingOrder, CheckoutConflict, consolidateStockItems, deductOrderStock,
@@ -311,6 +312,11 @@ paymentsRouter.post("/create-order", castAuth, async (req, res) => {
     // Validar: envío requiere dirección
     if (body.delivery_method === "shipping" && !body.shipping_address) {
       return res.status(400).json({ error: "Se requiere dirección de envío para el método 'shipping'" });
+    }
+    if (body.delivery_method === "shipping" && body.shipping_address) {
+      const problem = addressError(body.shipping_address);
+      if (problem) return res.status(400).json({ error: problem });
+      body.shipping_address.postal_code = normalizePostalCode(body.shipping_address.postal_code);
     }
 
     // ── 1. Obtener datos del usuario autenticado ──────────────────────────

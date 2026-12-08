@@ -184,8 +184,8 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
           </div>
         </aside>
 
-        {/* CONTENIDO PRINCIPAL */}
-        <div className="flex-1 min-w-0">
+        {/* CONTENIDO PRINCIPAL (destino de los botones del banner) */}
+        <div id="listado" className="flex-1 min-w-0 scroll-mt-28">
 
           {/* Barra de herramientas: filtros (mobile) + ordenar, y chips activos */}
           <div className="mb-5 space-y-3">

@@ -45,10 +45,29 @@ test('cerrar sesión de admin y entrar con otra cuenta no arrastra productos, cu
   r.auth.getState().setUser(account('cliente'));empty(r.cart);
 });
 
-test('el cambio directo de usuario también vacía el carrito',()=>{
+test('observación de Pablo: cerrar sesión y volver a ingresar recupera los productos, sin el cupón',()=>{
+  const r=runtime();r.auth.getState().setUser(account('a'));fill(r);
+  r.auth.getState().clearUser();empty(r.cart);
+  const again=runtime(r.saved);empty(again.cart); // también tras recargar la página sin sesión
+  again.auth.getState().setUser(account('a'));
+  const c=again.cart.getState();
+  assert.equal(c.items[0].quantity,2);assert.equal(c.total_items,2);assert.equal(c.subtotal,200);
+  assert.equal(c.coupon_code,undefined);assert.equal(c.discount_amount,0);assert.equal(c.total,200);
+  assert.deepEqual(c.savedCarts,{});
+});
+
+test('el carrito guardado de una cuenta se suma al de invitado al ingresar, sin pasar el stock',()=>{
+  const r=runtime();r.auth.getState().setUser(account('a'));r.cart.getState().addItem(product,7);
+  r.auth.getState().clearUser();r.cart.getState().addItem(product,5);
+  r.auth.getState().setUser(account('a'));
+  assert.equal(r.cart.getState().items.length,1);assert.equal(r.cart.getState().items[0].quantity,10);
+});
+
+test('el cambio directo de usuario también vacía el carrito y lo devuelve a su cuenta',()=>{
   const r=runtime();r.auth.getState().setUser(account('a'));fill(r);
   r.auth.getState().setUser(account('b'));empty(r.cart);
   assert.equal(r.cart.getState().ownerId,'b');
+  r.auth.getState().setUser(account('a'));assert.equal(r.cart.getState().items[0].quantity,2);
 });
 
 test('actualizar o validar el perfil del mismo usuario conserva el carrito',()=>{
@@ -74,6 +93,7 @@ test('el invitado conserva su selección al iniciar sesión, pero no después de
   assert.equal(r.cart.getState().items.length,1);assert.equal(r.cart.getState().ownerId,'a');
   r.auth.getState().clearUser();empty(r.cart);
   const again=runtime(r.saved);empty(again.cart);assert.equal(again.cart.getState().ownerId,null);
+  again.auth.getState().setUser(account('b'));empty(again.cart);
 });
 
 test('un carrito de invitado sobrevive a la recarga sin iniciar sesión',()=>{
@@ -86,6 +106,7 @@ test('rehidratar otra cuenta no le asigna el carrito persistido del usuario ante
   const r=runtime();r.auth.getState().setUser(account('a'));fill(r);
   r.saved.setItem('tele-import-auth',JSON.stringify({state:{user:account('b'),isAuthenticated:true},version:0}));
   const again=runtime(r.saved);empty(again.cart);assert.equal(again.cart.getState().ownerId,'b');
+  again.auth.getState().setUser(account('a'));assert.equal(again.cart.getState().items[0].quantity,2);
 });
 
 test('sin sesión guardada no se expone un carrito persistido con dueño',()=>{

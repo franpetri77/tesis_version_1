@@ -368,8 +368,50 @@ catalogRouter.get("/products/:productId/reviews", async (req, res) => {
 });
 
 // -----------------------------------------------
+// Precondición de la reseña: haber comprado el producto, es decir, tener
+// un pedido pagado (o en una etapa posterior) que lo incluya. Una sola
+// reseña por producto y usuario.
+// -----------------------------------------------
+export const PURCHASED_ORDER_STATUSES = ["paid", "processing", "ready_to_ship", "shipped", "delivered"];
+
+type ReviewBlock = "purchase_required" | "already_reviewed";
+
+async function reviewBlock(productId: string, userId: string): Promise<ReviewBlock | null> {
+  const [existing] = await db.query<RowDataPacket[]>(
+    "SELECT id FROM product_reviews WHERE product_id = ? AND user_id = ? LIMIT 1",
+    [productId, userId]
+  );
+  if (existing.length > 0) return "already_reviewed";
+  const [bought] = await db.query<RowDataPacket[]>(
+    `SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE oi.product_id = ? AND o.user_id = ? AND o.status IN (?) LIMIT 1`,
+    [productId, userId, PURCHASED_ORDER_STATUSES]
+  );
+  return bought.length > 0 ? null : "purchase_required";
+}
+
+const REVIEW_BLOCK_MESSAGE: Record<ReviewBlock, { status: number; error: string }> = {
+  purchase_required: { status: 403, error: "Sólo podés reseñar productos que compraste" },
+  already_reviewed:  { status: 409, error: "Ya dejaste una reseña para este producto" },
+};
+
+// -----------------------------------------------
+// GET /catalog/products/:productId/reviews/eligibility
+// ¿El usuario con sesión puede reseñar este producto? (requiere auth)
+// -----------------------------------------------
+catalogRouter.get("/products/:productId/reviews/eligibility", castAuth, async (req, res) => {
+  try {
+    const block = await reviewBlock(req.params.productId, (req as AuthRequest).user.userId);
+    res.json({ can_review: block === null, reason: block });
+  } catch (error) {
+    console.error("[Catalog] Error comprobando la reseña:", error);
+    res.status(500).json({ error: "Error al comprobar la reseña" });
+  }
+});
+
+// -----------------------------------------------
 // POST /catalog/products/:productId/reviews
-// Crea una reseña (requiere auth de cliente)
+// Crea una reseña (requiere auth y haber comprado el producto)
 // -----------------------------------------------
 catalogRouter.post("/products/:productId/reviews", castAuth, async (req, res) => {
   const { productId } = req.params;
@@ -400,13 +442,11 @@ catalogRouter.post("/products/:productId/reviews", castAuth, async (req, res) =>
       return;
     }
 
-    // Un usuario solo puede dejar una reseña por producto
-    const [existing] = await db.query<RowDataPacket[]>(
-      "SELECT id FROM product_reviews WHERE product_id = ? AND user_id = ? LIMIT 1",
-      [productId, authReq.user.userId]
-    );
-    if (existing.length > 0) {
-      res.status(409).json({ error: "Ya dejaste una reseña para este producto" });
+    // Una reseña por producto, y sólo de quien lo compró
+    const block = await reviewBlock(productId, authReq.user.userId);
+    if (block) {
+      const { status, error } = REVIEW_BLOCK_MESSAGE[block];
+      res.status(status).json({ error });
       return;
     }
 

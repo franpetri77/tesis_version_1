@@ -4,6 +4,8 @@
 // POST   /auth/register                - registro de nuevo cliente
 // GET    /auth/me                      - datos del usuario autenticado
 // PATCH  /auth/me                      - actualizar datos del perfil
+// POST   /auth/email-change            - pedir el cambio de email (cliente)
+// POST   /auth/email-change/confirm    - confirmar el cambio con el enlace
 // GET    /auth/orders                  - listar pedidos del usuario
 // GET    /auth/orders/:id              - detalle de un pedido
 // GET    /auth/addresses               - listar direcciones del usuario
@@ -23,10 +25,11 @@ import { randomUUID, randomBytes, createHash } from "crypto";
 import type { RowDataPacket } from "mysql2";
 import { z } from "zod";
 import db from "../db/database";
-import { sendVerificationEmail, sendPasswordResetEmail } from "../services/mailer";
+import { sendVerificationEmail, sendPasswordResetEmail, sendEmailChangeConfirmation, sendEmailChangeNotice } from "../services/mailer";
+import { logAudit, withTransaction } from "../services/audit";
 import { addressError, normalizePostalCode } from "../services/address";
 import { emailDomainError } from "../services/emailDomain";
-import { loginSucceeded, releaseLoginAttempt, reserveLoginAttempt, takeEmailRequest } from "../services/rateLimit";
+import { loginSucceeded, releaseLoginAttempt, reserveLoginAttempt, takeEmailRequest, takeQuota } from "../services/rateLimit";
 
 export const authRouter = Router();
 
@@ -131,6 +134,19 @@ const profileSchema = z.object({
   last_name: nameField,
   phone: phoneField,
 });
+const TOKEN_FIELD = z.string({ invalid_type_error: "Token inválido", required_error: "Token inválido" }).regex(/^[a-f0-9]{64}$/, "Token inválido");
+const emailChangeSchema = z.object({
+  new_email: emailField,
+  current_password: z.string({ required_error: "Ingresá tu contraseña actual", invalid_type_error: "Ingresá tu contraseña actual" })
+    .min(1, "Ingresá tu contraseña actual").max(200, "La contraseña actual no es correcta"),
+});
+const emailChangeConfirmSchema = z.object({ token: TOKEN_FIELD });
+
+/** Vigencia del enlace de confirmación del cambio de email. */
+export const EMAIL_CHANGE_TTL_MINUTES = 60;
+/** Pedidos de cambio de email por cliente y ventana: frena el abuso del correo y de la contraseña. */
+const EMAIL_CHANGE_LIMIT = 5;
+const EMAIL_CHANGE_WINDOW_MS = 15 * 60_000;
 
 /** Valida el body; si no cumple responde 400 con el primer mensaje y devuelve null. */
 function parseBody<T extends z.ZodTypeAny>(schema: T, req: Request, res: Response): z.infer<T> | null {
@@ -500,7 +516,7 @@ authRouter.get("/me", requireAuth, async (req, res) => {
       return;
     }
 
-    res.json({ data: user });
+    res.json({ data: { ...user, pending_email: await pendingEmailOf(userId) } });
   } catch (error) {
     console.error("[Auth] Error en /me:", error);
     res.status(500).json({ error: "Error interno del servidor" });
@@ -516,13 +532,23 @@ authRouter.patch("/me", requireAuth, async (req, res) => {
   const body = parseBody(profileSchema, req, res);
   if (!body) return;
   const { first_name, last_name, phone } = body;
+  // Si el formulario no envía el teléfono, se conserva el guardado: antes se
+  // borraba al editar sólo nombre y apellido.
+  const keepPhone = !Object.prototype.hasOwnProperty.call(req.body ?? {}, "phone");
 
   try {
     // NOW() reemplaza datetime('now') de SQLite
-    await db.query(
-      `UPDATE users SET first_name = ?, last_name = ?, phone = ?, updated_at = NOW() WHERE id = ?`,
-      [first_name, last_name, phone, userId]
-    );
+    if (keepPhone) {
+      await db.query(
+        `UPDATE users SET first_name = ?, last_name = ?, updated_at = NOW() WHERE id = ?`,
+        [first_name, last_name, userId]
+      );
+    } else {
+      await db.query(
+        `UPDATE users SET first_name = ?, last_name = ?, phone = ?, updated_at = NOW() WHERE id = ?`,
+        [first_name, last_name, phone, userId]
+      );
+    }
 
     const [rows] = await db.query<DbUser[]>(
       "SELECT id, email, first_name, last_name, phone, role, email_verified, created_at, updated_at FROM users WHERE id = ?",
@@ -532,6 +558,159 @@ authRouter.patch("/me", requireAuth, async (req, res) => {
     res.json({ data: rows[0] });
   } catch (error) {
     console.error("[Auth] Error en PATCH /me:", error);
+    res.status(500).json({ error: "Error interno del servidor" });
+  }
+});
+
+/** Email nuevo pendiente de confirmación (enlace vigente y sin usar), o null. */
+async function pendingEmailOf(userId: string): Promise<string | null> {
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT new_email FROM auth_tokens
+     WHERE user_id = ? AND type = 'change_email' AND used_at IS NULL AND expires_at > NOW()
+     ORDER BY created_at DESC LIMIT 1`,
+    [userId]
+  );
+  return (rows[0]?.new_email as string | undefined) ?? null;
+}
+
+// -----------------------------------------------
+// POST /auth/email-change
+// Body: { new_email, current_password }. Sólo cuentas de cliente (como
+// CU-20: las cuentas del personal no se gestionan desde la tienda).
+// No cambia nada todavía: guarda el correo nuevo en un token de un solo
+// uso, envía el enlace de confirmación al correo NUEVO y avisa al ACTUAL.
+// -----------------------------------------------
+authRouter.post("/email-change", requireAuth, async (req, res) => {
+  const { userId } = (req as Request & { user: { userId: string } }).user;
+  const body = parseBody(emailChangeSchema, req, res);
+  if (!body) return;
+  const newEmail = body.new_email;
+
+  // El cupo se cuenta antes de comparar la contraseña: también limita los
+  // intentos de adivinarla desde una sesión abierta.
+  const wait = takeQuota(`mail:email_change:${userId}`, EMAIL_CHANGE_LIMIT, EMAIL_CHANGE_WINDOW_MS);
+  if (wait !== null) {
+    tooMany(res, wait, "Hiciste varios pedidos de cambio de email. Esperá unos minutos antes de intentar de nuevo.");
+    return;
+  }
+
+  try {
+    const [rows] = await db.query<DbUser[]>(
+      "SELECT id, email, password, first_name, role FROM users WHERE id = ? LIMIT 1",
+      [userId]
+    );
+    const user = rows[0];
+    if (!user) {
+      res.status(404).json({ error: "Usuario no encontrado" });
+      return;
+    }
+    if (user.role !== "customer") {
+      res.status(403).json({ error: "El cambio de email está disponible para cuentas de cliente." });
+      return;
+    }
+    if (!(await bcrypt.compare(body.current_password, user.password))) {
+      res.status(400).json({ error: "La contraseña actual no es correcta" });
+      return;
+    }
+    if (newEmail === user.email.toLowerCase()) {
+      res.status(400).json({ error: "Ese ya es el email de tu cuenta" });
+      return;
+    }
+    const [taken] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1",
+      [newEmail, userId]
+    );
+    if (taken.length > 0) {
+      res.status(409).json({ error: "Ya existe una cuenta con ese email" });
+      return;
+    }
+    const domainProblem = await emailDomainError(newEmail);
+    if (domainProblem) {
+      res.status(400).json({ error: domainProblem });
+      return;
+    }
+
+    // Un solo pedido vigente por cliente: el nuevo reemplaza al anterior.
+    const { raw, hash } = generateToken();
+    const expiresAt = new Date(Date.now() + EMAIL_CHANGE_TTL_MINUTES * 60_000);
+    await db.query("DELETE FROM auth_tokens WHERE user_id = ? AND type = 'change_email'", [userId]);
+    await db.query(
+      `INSERT INTO auth_tokens (id, user_id, token_hash, type, new_email, expires_at)
+       VALUES (?, ?, ?, 'change_email', ?, ?)`,
+      [randomUUID(), userId, hash, newEmail, expiresAt]
+    );
+
+    await mailOrLog("confirmación de cambio de email", () => sendEmailChangeConfirmation(newEmail, raw, user.first_name));
+    await mailOrLog("aviso de cambio de email", () => sendEmailChangeNotice(user.email, newEmail, user.first_name));
+
+    res.json({ data: { pending_email: newEmail, expires_in_minutes: EMAIL_CHANGE_TTL_MINUTES } });
+  } catch (error) {
+    console.error("[Auth] Error en POST /email-change:", error);
+    res.status(500).json({ error: "Error interno del servidor" });
+  }
+});
+
+// -----------------------------------------------
+// POST /auth/email-change/confirm
+// Body: { token }. No exige sesión: el enlace puede abrirse en otro
+// dispositivo. En una transacción valida el token, vuelve a comprobar que
+// el correo siga libre, aplica el cambio (queda verificado, porque el
+// titular demostró recibir correo ahí), consume el token, invalida los
+// enlaces pendientes emitidos para el correo anterior y audita el cambio.
+// -----------------------------------------------
+class EmailChangeError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+authRouter.post("/email-change/confirm", async (req, res) => {
+  const body = parseBody(emailChangeConfirmSchema, req, res);
+  if (!body) return;
+
+  try {
+    const email = await withTransaction(async (conn) => {
+      const [rows] = await conn.query<RowDataPacket[]>(
+        `SELECT t.id, t.user_id, t.new_email, t.expires_at, t.used_at, u.email AS old_email, u.role
+         FROM auth_tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ? AND t.type = 'change_email' LIMIT 1 FOR UPDATE`,
+        [hashToken(body.token)]
+      );
+      const tk = rows[0];
+      if (!tk || tk.used_at || !tk.new_email || new Date(tk.expires_at) < new Date() || tk.role !== "customer") {
+        throw new EmailChangeError(400, "El enlace es inválido o expiró. Pedí el cambio nuevamente desde tu perfil.");
+      }
+      const [taken] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1 FOR UPDATE",
+        [tk.new_email, tk.user_id]
+      );
+      if (taken.length > 0) {
+        throw new EmailChangeError(409, "Ese email ya está en uso por otra cuenta.");
+      }
+      await conn.query(
+        "UPDATE users SET email = ?, email_verified = 1, updated_at = NOW() WHERE id = ?",
+        [tk.new_email, tk.user_id]
+      );
+      await conn.query("UPDATE auth_tokens SET used_at = NOW() WHERE id = ?", [tk.id]);
+      await conn.query(
+        "DELETE FROM auth_tokens WHERE user_id = ? AND used_at IS NULL AND id <> ?",
+        [tk.user_id, tk.id]
+      );
+      await logAudit({
+        action: "user_email_change", entityType: "user", entityId: String(tk.user_id), userId: String(tk.user_id),
+        previous: { email: tk.old_email }, next: { email: tk.new_email }, ip: req.ip ?? null,
+      }, conn);
+      return String(tk.new_email);
+    });
+    res.json({ data: { email } });
+  } catch (error) {
+    if (error instanceof EmailChangeError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
+      res.status(409).json({ error: "Ese email ya está en uso por otra cuenta." });
+      return;
+    }
+    console.error("[Auth] Error en POST /email-change/confirm:", error);
     res.status(500).json({ error: "Error interno del servidor" });
   }
 });

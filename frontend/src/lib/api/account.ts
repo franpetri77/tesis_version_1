@@ -14,6 +14,29 @@ function getToken(): string | undefined {
 }
 
 // -----------------------------------------------
+// CAMBIO DE EMAIL
+// -----------------------------------------------
+
+// Pide el cambio: el backend envía el enlace al correo nuevo y avisa al actual.
+export async function requestEmailChange(newEmail: string, currentPassword: string): Promise<{ pending_email: string; expires_in_minutes: number }> {
+  const res = await apiFetch<{ pending_email: string; expires_in_minutes: number }>("/auth/email-change", {
+    method: "POST",
+    body: JSON.stringify({ new_email: newEmail, current_password: currentPassword }),
+    token: getToken(),
+  });
+  return res.data;
+}
+
+// Confirma el cambio con el token del enlace (no requiere sesión).
+export async function confirmEmailChange(token: string): Promise<{ email: string }> {
+  const res = await apiFetch<{ email: string }>("/auth/email-change/confirm", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+  return res.data;
+}
+
+// -----------------------------------------------
 // PEDIDOS
 // -----------------------------------------------
 

@@ -2,7 +2,8 @@
 
 // =============================================
 // PÁGINA: PERFIL DE USUARIO
-// Permite al usuario ver y editar sus datos personales.
+// Permite al usuario ver y editar sus datos personales y, si es cliente,
+// pedir el cambio de su email (se confirma desde el correo nuevo).
 // =============================================
 
 import { useState, useEffect } from "react";
@@ -11,11 +12,13 @@ import { CheckCircle2, AlertCircle } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { EmailChangeCard, EmailChangeStaffNote } from "@/components/account/EmailChangeCard";
 import type { User } from "@/types";
 
 export default function ProfilePage() {
   const router = useRouter();
   const { user, isAuthenticated, setUser } = useAuthStore();
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     first_name: "",
@@ -45,6 +48,25 @@ export default function ProfilePage() {
       });
     }
   }, [mounted, isAuthenticated, user, router]);
+
+  // Datos frescos del servidor: el email puede haber cambiado desde otro
+  // dispositivo y el pedido de cambio pendiente no se guarda en el navegador.
+  useEffect(() => {
+    if (!mounted || !isAuthenticated) return;
+    const token = localStorage.getItem("tele_import_token");
+    if (!token) return;
+    fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { data: User } | null) => {
+        if (!body?.data) return;
+        setPendingEmail(body.data.pending_email ?? null);
+        if (body.data.email !== user?.email) setUser(body.data);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mounted, isAuthenticated]);
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const { name, value } = e.target;
@@ -120,7 +142,7 @@ export default function ProfilePage() {
             value={form.email}
             onChange={handleChange}
             disabled
-            helpText="El email no puede modificarse desde aquí"
+            helpText={user.role === "customer" ? "Para cambiarlo usá la opción «Cambiar email» de abajo." : "El email identifica tu cuenta."}
           />
 
           {/* Feedback de operación */}
@@ -142,6 +164,12 @@ export default function ProfilePage() {
           </Button>
         </form>
       </div>
+
+      {user.role === "customer" ? (
+        <EmailChangeCard key={pendingEmail ?? "none"} currentEmail={user.email} pendingEmail={pendingEmail} />
+      ) : (
+        <EmailChangeStaffNote />
+      )}
     </div>
   );
 }

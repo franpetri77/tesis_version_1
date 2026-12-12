@@ -366,7 +366,8 @@ export async function initSchema(pool: Pool): Promise<void> {
         id          VARCHAR(50)   NOT NULL,
         user_id     VARCHAR(50)   NOT NULL,
         token_hash  CHAR(64)      NOT NULL,
-        type        ENUM('verify_email','reset_password') NOT NULL,
+        type        ENUM('verify_email','reset_password','change_email') NOT NULL,
+        new_email   VARCHAR(255)  NULL,
         expires_at  DATETIME      NOT NULL,
         used_at     DATETIME      NULL,
         created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -512,6 +513,26 @@ export async function initSchema(pool: Pool): Promise<void> {
       await conn.query(
         "ALTER TABLE notifications MODIFY COLUMN type ENUM('order_new','order_status','stock_low','review_new','product_new','price_drop','offer','chat_message') NOT NULL"
       );
+    }
+
+    // Cambio de email: token de tipo change_email con el correo nuevo
+    // pendiente de confirmación. El cambio se aplica recién al confirmar.
+    const [tokenType] = await conn.query(
+      `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'auth_tokens' AND COLUMN_NAME = 'type'`
+    );
+    const tokenTypeDef = String((tokenType as Array<{ COLUMN_TYPE: string }>)[0]?.COLUMN_TYPE ?? "");
+    if (tokenTypeDef && !tokenTypeDef.includes("'change_email'")) {
+      await conn.query(
+        "ALTER TABLE auth_tokens MODIFY COLUMN type ENUM('verify_email','reset_password','change_email') NOT NULL"
+      );
+    }
+    const [newEmailColumn] = await conn.query(
+      `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'auth_tokens' AND COLUMN_NAME = 'new_email'`
+    );
+    if ((newEmailColumn as unknown[]).length === 0) {
+      await conn.query("ALTER TABLE auth_tokens ADD COLUMN new_email VARCHAR(255) NULL AFTER type");
     }
 
     // P3b: payments.amount guarda el importe informado por MP; NULL si no vino.

@@ -53,6 +53,7 @@ const ACTION_META: Record<string, { label: string; color: string; Icon: React.El
   product_toggle: { label: "Activación",         color: "text-slate-700 bg-paper-100",    Icon: Power },
   product_delete: { label: "Baja de producto",   color: "text-slate-900 bg-paper-200",         Icon: PackageX },
   user_role:      { label: "Cambio de rol",      color: "text-slate-700 bg-paper-100",     Icon: UserCog },
+  user_email_change: { label: "Cambio de email", color: "text-slate-700 bg-paper-100", Icon: UserCog },
   user_delete:    { label: "Baja de usuario",    color: "text-slate-900 bg-paper-200",         Icon: UserX },
   review_approve: { label: "Reseña aprobada",    color: "text-slate-700 bg-paper-100", Icon: MessageSquare },
   review_hide:    { label: "Reseña oculta",      color: "text-slate-700 bg-paper-100",    Icon: MessageSquare },

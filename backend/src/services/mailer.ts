@@ -164,6 +164,38 @@ export async function sendPasswordResetEmail(to: string, token: string, firstNam
 
 
 // -----------------------------------------------
+// Correo: confirmación del cambio de email (se envía al correo NUEVO).
+// El cambio no se aplica hasta que se abre el enlace y se confirma.
+// -----------------------------------------------
+export async function sendEmailChangeConfirmation(to: string, token: string, firstName?: string): Promise<boolean> {
+  const url = `${FRONTEND_URL.replace(/\/$/, "")}/confirmar-email?token=${encodeURIComponent(token)}`;
+  const hola = firstName ? `Hola ${esc(firstName)}, ` : "";
+  const body = `${hola}pediste usar esta dirección como email de tu cuenta de Tele Import. Para confirmarlo, hacé clic en el botón. El enlace vence en 1 hora. Si no fuiste vos, ignorá este correo: tu cuenta no cambia.`;
+  return sendMail({
+    to,
+    subject: "Confirmá tu nuevo email — Tele Import",
+    html: baseTemplate("Confirmá tu nuevo email", body, "Confirmar nuevo email", url),
+    text: `${firstName ? `Hola ${firstName}, ` : ""}confirmá tu nuevo email entrando a: ${url} (vence en 1 hora). Si no fuiste vos, ignorá este correo.`,
+  });
+}
+
+// -----------------------------------------------
+// Correo: aviso al email ACTUAL de que se pidió cambiarlo.
+// Permite al titular reaccionar si no fue él (cambiar la contraseña).
+// -----------------------------------------------
+export async function sendEmailChangeNotice(to: string, newEmail: string, firstName?: string): Promise<boolean> {
+  const url = `${FRONTEND_URL.replace(/\/$/, "")}/perfil`;
+  const hola = firstName ? `Hola ${esc(firstName)}, ` : "";
+  const body = `${hola}se pidió cambiar el email de tu cuenta de Tele Import a <strong>${esc(newEmail)}</strong>. El cambio sólo se aplica si se confirma desde ese correo. Si no fuiste vos, ingresá a tu cuenta y cambiá tu contraseña.`;
+  return sendMail({
+    to,
+    subject: "Se pidió cambiar el email de tu cuenta — Tele Import",
+    html: baseTemplate("Pedido de cambio de email", body, "Revisar mi cuenta", url),
+    text: `${firstName ? `Hola ${firstName}, ` : ""}se pidió cambiar el email de tu cuenta a ${newEmail}. El cambio sólo se aplica si se confirma desde ese correo. Si no fuiste vos, cambiá tu contraseña: ${url}`,
+  });
+}
+
+// -----------------------------------------------
 // T5: email al encargado por pedido nuevo (pagado)
 // Destinatario: MANAGER_EMAIL. Sin SMTP o sin destinatario se registra en
 // el log y no se interrumpe el flujo del pedido.

@@ -20,6 +20,8 @@ export interface User {
   avatar?: string;
   /** 1 = email verificado, 0 = pendiente de verificación */
   email_verified?: number;
+  /** Email nuevo pedido y aún sin confirmar (enlace vigente), o null. */
+  pending_email?: string | null;
   created_at: string;
   updated_at: string;
 }

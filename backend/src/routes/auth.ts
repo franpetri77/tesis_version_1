@@ -639,7 +639,23 @@ authRouter.post("/email-change", requireAuth, async (req, res) => {
       [randomUUID(), userId, hash, newEmail, EMAIL_CHANGE_TTL_MINUTES]
     );
 
-    await mailOrLog("confirmación de cambio de email", () => sendEmailChangeConfirmation(newEmail, raw, user.first_name));
+    // El enlace es lo único que permite completar el cambio: si no se pudo
+    // enviar, se descarta el pedido y se informa, en lugar de mostrarlo como
+    // enviado. En producción, la falta de proveedor también cuenta como fallo;
+    // en desarrollo el correo queda en el log para poder probar el circuito.
+    let failed = false;
+    let delivered = false;
+    try {
+      delivered = await sendEmailChangeConfirmation(newEmail, raw, user.first_name);
+    } catch (error) {
+      failed = true;
+      console.error("[Auth] No se pudo enviar el correo de confirmación de cambio de email:", error);
+    }
+    if (failed || (!delivered && process.env.NODE_ENV === "production")) {
+      await db.query("DELETE FROM auth_tokens WHERE user_id = ? AND type = 'change_email'", [userId]);
+      res.status(503).json({ error: "No pudimos enviar el correo de confirmación. Probá de nuevo en unos minutos." });
+      return;
+    }
     await mailOrLog("aviso de cambio de email", () => sendEmailChangeNotice(user.email, newEmail, user.first_name));
 
     res.json({ data: { pending_email: newEmail, expires_in_minutes: EMAIL_CHANGE_TTL_MINUTES } });

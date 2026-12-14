@@ -196,3 +196,30 @@ test('PATCH /auth/me sin teléfono conserva el guardado; con teléfono lo actual
   upd = q.filter((x) => x.sql.startsWith('UPDATE users SET first_name')).pop();
   assert.deepEqual(upd.p, ['Ana', 'Paz', '351 555', 'c1']);
 });
+
+test('si el correo de confirmación no se puede enviar, se descarta el pedido y responde 503', async () => {
+  const realFetch = global.fetch;
+  process.env.BREVO_API_KEY = 'xkeysib-prueba-local';
+  process.env.MAIL_FROM = 'Tele Import <ventas@example.invalid>';
+  global.fetch = async (url, init) => String(url).startsWith(base) ? realFetch(url, init) : new Response('{"message":"error"}', { status: 500 });
+  try {
+    const r = await request();
+    assert.equal(r.status, 503);
+    assert.match(r.body.error, /No pudimos enviar/);
+    assert.equal(tokens.length, 0, 'no queda un enlace pendiente');
+    assert.equal(users[0].email, 'ana@example.invalid');
+  } finally {
+    global.fetch = realFetch; delete process.env.BREVO_API_KEY; delete process.env.MAIL_FROM;
+  }
+});
+
+test('en producción, sin proveedor de correo el pedido se descarta y responde 503', async () => {
+  process.env.NODE_ENV = 'production';
+  try {
+    const r = await request();
+    assert.equal(r.status, 503);
+    assert.equal(tokens.length, 0);
+  } finally {
+    delete process.env.NODE_ENV;
+  }
+});

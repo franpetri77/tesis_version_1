@@ -15,7 +15,12 @@ const query = async (sql, p = []) => {
   if (s.startsWith('SELECT id, email, password, first_name, role FROM users WHERE id = ?')) return [users.filter((u) => u.id === p[0]), []];
   if (s.startsWith('SELECT id FROM users WHERE email = ? AND id <> ?')) return [users.filter((u) => u.email === p[0] && u.id !== p[1]).map((u) => ({ id: u.id })), []];
   if (s.startsWith("DELETE FROM auth_tokens WHERE user_id = ? AND type = 'change_email'")) { tokens = tokens.filter((t) => !(t.user_id === p[0] && t.type === 'change_email')); return [{}, []]; }
-  if (s.startsWith('INSERT INTO auth_tokens')) { tokens.push({ id: p[0], user_id: p[1], token_hash: p[2], type: 'change_email', new_email: p[3], expires_at: p[4], used_at: null, created_at: new Date() }); return [{}, []]; }
+  if (s.startsWith('INSERT INTO auth_tokens')) {
+    assert.match(s, /TIMESTAMPADD\(MINUTE, \?, UTC_TIMESTAMP\(\)\)/);
+    const now = Date.now();
+    tokens.push({ id: p[0], user_id: p[1], token_hash: p[2], type: 'change_email', new_email: p[3], expires_at: new Date(now + p[4] * 60_000), used_at: null, created_at: new Date(now) });
+    return [{}, []];
+  }
   if (s.startsWith('SELECT t.id, t.user_id, t.new_email')) {
     const t = tokens.find((x) => x.token_hash === p[0] && x.type === 'change_email');
     if (!t) return [[], []];
@@ -26,10 +31,17 @@ const query = async (sql, p = []) => {
     if (failUpdate) { const e = new Error('dup'); e.code = 'ER_DUP_ENTRY'; throw e; }
     const u = users.find((x) => x.id === p[1]); u.email = p[0]; u.email_verified = 1; return [{}, []];
   }
-  if (s.startsWith('UPDATE auth_tokens SET used_at = NOW() WHERE id = ?')) { tokens.find((t) => t.id === p[0]).used_at = new Date(); return [{}, []]; }
+  if (s.startsWith('UPDATE auth_tokens SET used_at')) {
+    assert.equal(s, 'UPDATE auth_tokens SET used_at = UTC_TIMESTAMP() WHERE id = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP()');
+    const now = new Date();
+    const row = tokens.find((t) => t.id === p[0] && !t.used_at && t.expires_at > now);
+    if (row) row.used_at = now;
+    return [{ affectedRows: row ? 1 : 0 }, []];
+  }
   if (s.startsWith('DELETE FROM auth_tokens WHERE user_id = ? AND used_at IS NULL AND id <> ?')) { tokens = tokens.filter((t) => !(t.user_id === p[0] && !t.used_at && t.id !== p[1])); return [{}, []]; }
   if (s.startsWith('INSERT INTO audit_logs')) { audits.push({ action: p[1], entity: p[3], user: p[4], prev: JSON.parse(p[5]), next: JSON.parse(p[6]) }); return [{}, []]; }
   if (s.startsWith('SELECT new_email FROM auth_tokens')) {
+    assert.match(s, /expires_at > UTC_TIMESTAMP\(\)/);
     const t = tokens.filter((x) => x.user_id === p[0] && x.type === 'change_email' && !x.used_at && x.expires_at > new Date());
     return [t.length ? [{ new_email: t[t.length - 1].new_email }] : [], []];
   }
@@ -40,10 +52,22 @@ const query = async (sql, p = []) => {
 let txLog;
 const pool = {
   query,
-  getConnection: async () => ({
-    beginTransaction: async () => txLog.push('begin'), commit: async () => txLog.push('commit'),
-    rollback: async () => txLog.push('rollback'), release() {}, query,
-  }),
+  getConnection: async () => {
+    let snapshot;
+    return {
+      beginTransaction: async () => {
+        snapshot = structuredClone({ users, tokens, audits });
+        txLog.push('begin');
+      },
+      commit: async () => txLog.push('commit'),
+      rollback: async () => {
+        ({ users, tokens, audits } = snapshot);
+        txLog.push('rollback');
+      },
+      release() {},
+      query,
+    };
+  },
 };
 require.cache[require.resolve('../dist/db/database')] = { exports: { __esModule: true, default: pool } };
 process.env.JWT_SECRET = 'email-change-local-memory-test-only';
@@ -89,6 +113,7 @@ test('pedido válido: no cambia el email todavía, guarda sólo el hash y avisa 
   assert.equal(users[0].email, 'ana@example.invalid');
   assert.equal(tokens.length, 1);
   assert.equal(tokens[0].new_email, 'nueva@example.invalid');
+  assert.equal(tokens[0].expires_at - tokens[0].created_at, 60 * 60_000);
   const raw = linkFrom('nueva@example.invalid');
   assert.ok(raw, 'el enlace va al correo nuevo');
   assert.notEqual(tokens[0].token_hash, raw, 'no se guarda el token en claro');
@@ -150,6 +175,7 @@ test('confirmación rechazada: token mal formado, vencido, o email tomado mientr
   users[1].email = 'otro@example.invalid'; failUpdate = true;
   assert.equal((await post('/auth/email-change/confirm', { token: raw })).status, 409, 'la clave única de la base también responde 409');
   assert.equal(audits.length, 0);
+  assert.equal(tokens[0].used_at, null, 'el rollback conserva el enlace sin consumir');
 });
 
 test('GET /auth/me informa el email pendiente mientras el enlace está vigente', async () => {
@@ -157,6 +183,8 @@ test('GET /auth/me informa el email pendiente mientras el enlace está vigente',
   assert.equal((await me()).pending_email, null);
   await request();
   assert.equal((await me()).pending_email, 'nueva@example.invalid');
+  tokens[0].expires_at = new Date(Date.now() - 1000);
+  assert.equal((await me()).pending_email, null);
 });
 
 test('PATCH /auth/me sin teléfono conserva el guardado; con teléfono lo actualiza', async () => {

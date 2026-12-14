@@ -22,7 +22,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { randomUUID, randomBytes, createHash } from "crypto";
-import type { RowDataPacket } from "mysql2";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { z } from "zod";
 import db from "../db/database";
 import { sendVerificationEmail, sendPasswordResetEmail, sendEmailChangeConfirmation, sendEmailChangeNotice } from "../services/mailer";
@@ -566,7 +566,7 @@ authRouter.patch("/me", requireAuth, async (req, res) => {
 async function pendingEmailOf(userId: string): Promise<string | null> {
   const [rows] = await db.query<RowDataPacket[]>(
     `SELECT new_email FROM auth_tokens
-     WHERE user_id = ? AND type = 'change_email' AND used_at IS NULL AND expires_at > NOW()
+     WHERE user_id = ? AND type = 'change_email' AND used_at IS NULL AND expires_at > UTC_TIMESTAMP()
      ORDER BY created_at DESC LIMIT 1`,
     [userId]
   );
@@ -632,12 +632,11 @@ authRouter.post("/email-change", requireAuth, async (req, res) => {
 
     // Un solo pedido vigente por cliente: el nuevo reemplaza al anterior.
     const { raw, hash } = generateToken();
-    const expiresAt = new Date(Date.now() + EMAIL_CHANGE_TTL_MINUTES * 60_000);
     await db.query("DELETE FROM auth_tokens WHERE user_id = ? AND type = 'change_email'", [userId]);
     await db.query(
       `INSERT INTO auth_tokens (id, user_id, token_hash, type, new_email, expires_at)
-       VALUES (?, ?, ?, 'change_email', ?, ?)`,
-      [randomUUID(), userId, hash, newEmail, expiresAt]
+       VALUES (?, ?, ?, 'change_email', ?, TIMESTAMPADD(MINUTE, ?, UTC_TIMESTAMP()))`,
+      [randomUUID(), userId, hash, newEmail, EMAIL_CHANGE_TTL_MINUTES]
     );
 
     await mailOrLog("confirmación de cambio de email", () => sendEmailChangeConfirmation(newEmail, raw, user.first_name));
@@ -669,14 +668,23 @@ authRouter.post("/email-change/confirm", async (req, res) => {
   try {
     const email = await withTransaction(async (conn) => {
       const [rows] = await conn.query<RowDataPacket[]>(
-        `SELECT t.id, t.user_id, t.new_email, t.expires_at, t.used_at, u.email AS old_email, u.role
+        `SELECT t.id, t.user_id, t.new_email, t.used_at, u.email AS old_email, u.role
          FROM auth_tokens t JOIN users u ON u.id = t.user_id
          WHERE t.token_hash = ? AND t.type = 'change_email' LIMIT 1 FOR UPDATE`,
         [hashToken(body.token)]
       );
       const tk = rows[0];
-      if (!tk || tk.used_at || !tk.new_email || new Date(tk.expires_at) < new Date() || tk.role !== "customer") {
-        throw new EmailChangeError(400, "El enlace es inválido o expiró. Pedí el cambio nuevamente desde tu perfil.");
+      const invalidLinkMessage = "El enlace es inválido o expiró. Pedí el cambio nuevamente desde tu perfil.";
+      if (!tk || tk.used_at || !tk.new_email || tk.role !== "customer") {
+        throw new EmailChangeError(400, invalidLinkMessage);
+      }
+      // La vigencia se comprueba en MySQL después de obtener el bloqueo.
+      const [consumed] = await conn.query<ResultSetHeader>(
+        "UPDATE auth_tokens SET used_at = UTC_TIMESTAMP() WHERE id = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP()",
+        [tk.id]
+      );
+      if (consumed.affectedRows !== 1) {
+        throw new EmailChangeError(400, invalidLinkMessage);
       }
       const [taken] = await conn.query<RowDataPacket[]>(
         "SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1 FOR UPDATE",
@@ -689,7 +697,6 @@ authRouter.post("/email-change/confirm", async (req, res) => {
         "UPDATE users SET email = ?, email_verified = 1, updated_at = NOW() WHERE id = ?",
         [tk.new_email, tk.user_id]
       );
-      await conn.query("UPDATE auth_tokens SET used_at = NOW() WHERE id = ?", [tk.id]);
       await conn.query(
         "DELETE FROM auth_tokens WHERE user_id = ? AND used_at IS NULL AND id <> ?",
         [tk.user_id, tk.id]

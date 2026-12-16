@@ -305,7 +305,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             Ver catálogo →
           </Link>
         </div>
-        <main className="flex-1 overflow-auto">
+        {/* relative: los elementos absolutos (p. ej. captions sr-only de las
+            tablas) quedan dentro del área con scroll y no estiran la página */}
+        <main className="relative flex-1 overflow-auto">
           <div className="p-4 sm:p-6 lg:p-8">{children}</div>
         </main>
       </div>

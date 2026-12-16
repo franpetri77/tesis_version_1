@@ -139,7 +139,7 @@ export function NotificationBell({ tone = "light" }: { tone?: "light" | "dark" }
 
       {/* Dropdown */}
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-2xl
+        <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-2xl
                         border border-slate-200 shadow-lg shadow-slate-900/10 z-50 overflow-hidden">
 
           {/* Cabecera */}
@@ -177,8 +177,10 @@ export function NotificationBell({ tone = "light" }: { tone?: "light" | "dark" }
                     key={notif.id}
                     {...wrapperProps}
                     className={cn(
-                      "flex items-start gap-3 px-4 py-3 transition-colors cursor-pointer",
-                      "hover:bg-slate-50 border-b border-slate-50 last:border-0",
+                      // Al pasar el mouse (o con foco de teclado) el aviso se agranda
+                      // y muestra el texto completo, sin recortar.
+                      "group flex items-start gap-3 px-4 py-3 cursor-pointer motion-safe:transition-colors",
+                      "hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none border-b border-slate-50 last:border-0",
                       !notif.is_read && "bg-brand-50/50"
                     )}
                   >
@@ -191,7 +193,7 @@ export function NotificationBell({ tone = "light" }: { tone?: "light" | "dark" }
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-1">
                         <p className={cn(
-                          "text-xs leading-snug line-clamp-1",
+                          "text-xs leading-snug line-clamp-1 group-hover:line-clamp-none group-hover:text-sm group-focus-visible:line-clamp-none group-focus-visible:text-sm",
                           !notif.is_read ? "font-semibold text-slate-900" : "font-medium text-slate-700"
                         )}>
                           {notif.title}
@@ -200,7 +202,7 @@ export function NotificationBell({ tone = "light" }: { tone?: "light" | "dark" }
                           <span className="flex-shrink-0 w-2 h-2 rounded-full bg-brand-500 mt-1" aria-hidden />
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 leading-snug mt-0.5 line-clamp-2">
+                      <p className="text-[11px] text-slate-500 leading-snug mt-0.5 line-clamp-2 group-hover:line-clamp-none group-hover:text-[13px] group-hover:text-slate-700 group-focus-visible:line-clamp-none group-focus-visible:text-[13px] group-focus-visible:text-slate-700">
                         {notif.message}
                       </p>
                       <p className="text-[10px] text-slate-400 mt-1">

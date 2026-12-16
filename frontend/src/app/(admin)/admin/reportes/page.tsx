@@ -19,6 +19,7 @@ import {
   ArrowUp,
   ArrowDown,
   Eye,
+  Download,
 } from "lucide-react";
 import { formatPrice, storeDay } from "@/lib/utils/format";
 import {
@@ -36,6 +37,9 @@ import {
 import type { Product } from "@/types";
 import { TendenciasCompra } from "./TendenciasCompra";
 import { adminButton } from "@/components/admin/adminUi";
+import { getCategories } from "@/lib/api/catalog";
+import type { Category } from "@/types";
+import { downloadCsv } from "@/lib/utils/csv";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -73,6 +77,14 @@ export default function AdminReportsPage() {
   const [dateTo, setDateTo] = useState(today());
   const [visitFrom, setVisitFrom] = useState(firstDayOfMonth());
   const [visitTo, setVisitTo] = useState(today());
+  const [visitCategory, setVisitCategory] = useState("");
+  const [visitLimit, setVisitLimit] = useState(10);
+
+  const { data: categories = [] } = useQuery<Category[]>({
+    queryKey: ["catalog-categories"],
+    queryFn: getCategories,
+    staleTime: 300_000,
+  });
 
   // -----------------------------------------------
   // Query: métricas globales
@@ -138,8 +150,8 @@ export default function AdminReportsPage() {
     error: visitsError,
     refetch: refetchVisits,
   } = useQuery<MostVisitedProduct[]>({
-    queryKey: ["report-most-visited", visitFrom, visitTo],
-    queryFn: () => getMostVisitedProducts(10, visitFrom, visitTo),
+    queryKey: ["report-most-visited", visitFrom, visitTo, visitCategory, visitLimit],
+    queryFn: () => getMostVisitedProducts(visitLimit, visitFrom, visitTo, visitCategory || undefined),
     retry: false,
     staleTime: 60_000,
   });
@@ -289,6 +301,22 @@ export default function AdminReportsPage() {
           >
             <RefreshCcw className="w-3.5 h-3.5" aria-hidden="true" />
             Actualizar
+          </button>
+          <button
+            type="button"
+            disabled={!salesReport}
+            onClick={() => salesReport && downloadCsv(`ventas-por-periodo_${dateFrom}_${dateTo}.csv`, [
+              ["Reporte", "Ventas por período"],
+              ["Desde", dateFrom],
+              ["Hasta", dateTo],
+              [],
+              ["Ingresos del período", "Pedidos pagados", "Ticket promedio"],
+              [salesReport.metrics.total_revenue, salesReport.metrics.total_orders, salesReport.metrics.average_order_value],
+            ])}
+            className={adminButton("secondary", "md")}
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            Descargar CSV
           </button>
         </div>
 
@@ -555,7 +583,7 @@ export default function AdminReportsPage() {
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="flex items-center gap-2 flex-1">
             <Eye className="w-4 h-4 text-violet-500" />
-            <h2 className="font-semibold text-slate-900 text-sm">Más visitados (top 10)</h2>
+            <h2 className="font-semibold text-slate-900 text-sm">Más visitados (top {visitLimit})</h2>
           </div>
           {/* Filtro de fechas para visitas */}
           <div className="flex flex-wrap items-end gap-2">
@@ -563,6 +591,7 @@ export default function AdminReportsPage() {
               type="date"
               value={visitFrom}
               onChange={(e) => setVisitFrom(e.target.value)}
+              aria-label="Desde"
               className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900
                          focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
             />
@@ -571,9 +600,31 @@ export default function AdminReportsPage() {
               type="date"
               value={visitTo}
               onChange={(e) => setVisitTo(e.target.value)}
+              aria-label="Hasta"
               className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900
                          focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
             />
+            <select
+              value={visitCategory}
+              onChange={(e) => setVisitCategory(e.target.value)}
+              aria-label="Categoría"
+              className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 bg-white
+                         focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+            >
+              <option value="">Todas las categorías</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <select
+              value={visitLimit}
+              onChange={(e) => setVisitLimit(Number(e.target.value))}
+              aria-label="Cantidad de productos"
+              className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 bg-white
+                         focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+            >
+              <option value={10}>Top 10</option>
+              <option value={20}>Top 20</option>
+              <option value={50}>Top 50</option>
+            </select>
             <button
               onClick={() => refetchVisits()}
               type="button"
@@ -581,6 +632,23 @@ export default function AdminReportsPage() {
             >
               <RefreshCcw className="w-3 h-3" aria-hidden="true" />
               Ver
+            </button>
+            <button
+              type="button"
+              disabled={!mostVisited || mostVisited.length === 0}
+              onClick={() => mostVisited && downloadCsv(`productos-mas-visitados_${visitFrom}_${visitTo}.csv`, [
+                ["Reporte", "Productos más visitados"],
+                ["Desde", visitFrom],
+                ["Hasta", visitTo],
+                ["Categoría", categories.find((c) => c.id === visitCategory)?.name ?? "Todas"],
+                [],
+                ["Posición", "Producto", "SKU", "Marca", "Categoría", "Visitas"],
+                ...mostVisited.map((p, i) => [i + 1, p.name, p.sku, p.brand, p.category_name, p.view_count]),
+              ])}
+              className={adminButton("secondary", "sm")}
+            >
+              <Download className="w-3 h-3" aria-hidden="true" />
+              CSV
             </button>
           </div>
         </div>

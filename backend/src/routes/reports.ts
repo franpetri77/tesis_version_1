@@ -620,7 +620,7 @@ interface MostVisitedRow extends RowDataPacket {
 }
 
 // -----------------------------------------------
-// GET /reports/most-visited-products?limit=10&from=YYYY-MM-DD&to=YYYY-MM-DD
+// GET /reports/most-visited-products?limit=10&from=YYYY-MM-DD&to=YYYY-MM-DD&category_id=ID
 // Productos con más visitas al detalle, orden descendente.
 // Rango de fechas opcional; sin rango = histórico completo.
 // -----------------------------------------------
@@ -628,6 +628,13 @@ reportsRouter.get("/most-visited-products", castAuth, requirePanelAccess, async 
   const requested = Number(req.query.limit ?? 10);
   const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 100) : 10;
   const { from, to } = req.query as { from?: string; to?: string };
+  // Filtro opcional por categoría (id de categories). Se valida como texto
+  // corto; un id inexistente simplemente no devuelve filas.
+  const rawCategory = typeof req.query.category_id === "string" ? req.query.category_id.trim() : "";
+  if (rawCategory.length > 50) {
+    res.status(400).json({ error: "Categoría inválida" });
+    return;
+  }
 
   // Mismas reglas de fecha que R02 y R03: formato AAAA-MM-DD, desde ≤ hasta
   // y "hasta" inclusivo. Un rango inválido es un error (400), no un período
@@ -664,12 +671,12 @@ reportsRouter.get("/most-visited-products", castAuth, requirePanelAccess, async 
        FROM products p
        LEFT JOIN product_views pv ON pv.product_id = p.id${extraOn}
        LEFT JOIN categories c ON c.id = p.category_id
-       WHERE p.is_active = 1
+       WHERE p.is_active = 1${rawCategory ? " AND p.category_id = ?" : ""}
        GROUP BY p.id, p.name, p.sku, p.brand, c.name
        HAVING view_count > 0
        ORDER BY view_count DESC
        LIMIT ?`,
-      [...dateParams, limit]
+      [...dateParams, ...(rawCategory ? [rawCategory] : []), limit]
     );
 
     res.json({ data: rows });

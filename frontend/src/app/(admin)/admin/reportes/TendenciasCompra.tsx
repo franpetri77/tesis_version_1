@@ -11,6 +11,9 @@ import { useQuery } from "@tanstack/react-query";
 import { getSalesTrend, type SalesTrend, type TrendGroup } from "@/lib/api/admin";
 import { getCategories } from "@/lib/api/catalog";
 import type { Category } from "@/types";
+import { Download } from "lucide-react";
+import { downloadCsv } from "@/lib/utils/csv";
+import { adminButton } from "@/components/admin/adminUi";
 
 function isoDay(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -68,7 +71,7 @@ export function TendenciasCompra() {
     <section className="rounded-xl border border-paper-300 bg-paper-50 p-5" aria-labelledby="tendencias-titulo">
       <header className="mb-5 flex flex-wrap items-baseline justify-between gap-2 border-b border-paper-300 pb-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">R02 · Reporte del mandato</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Patrones de compra en el tiempo</p>
           <h2 id="tendencias-titulo" className="text-lg font-semibold tracking-tight text-slate-900">
             Tendencias de compra
           </h2>
@@ -113,6 +116,28 @@ export function TendenciasCompra() {
             <option value="product">Por producto</option>
           </select>
         </div>
+        <button
+          type="button"
+          disabled={!data}
+          onClick={() => data && downloadCsv(`tendencias-de-compra_${data.period.from}_${data.period.to}.csv`, [
+            ["Reporte", "Tendencias de compra"],
+            ["Desde", data.period.from],
+            ["Hasta", data.period.to],
+            ["Agrupado por", group === "day" ? "Día" : group === "week" ? "Semana" : "Mes"],
+            ["Categoría", categories.find((c) => c.id === categoryId)?.name ?? "Todas"],
+            [],
+            ["Período", "Desde", "Hasta", "Unidades", "Reembolsadas", "Variación %", "Estado"],
+            ...data.series.map((p) => [p.label, p.start, p.end, p.units, p.refunded_units, p.variation_pct,
+              p.open ? "En curso" : p.partial ? "Parcial" : "Completo"]),
+            [],
+            [by === "category" ? "Categoría" : "Producto", "Unidades período actual", "Unidades período anterior", "Variación %"],
+            ...data.breakdown.map((b) => [b.name, b.units_current, b.units_previous, b.variation_pct]),
+          ])}
+          className={adminButton("secondary", "md")}
+        >
+          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+          Descargar CSV
+        </button>
       </div>
 
       {isError ? (

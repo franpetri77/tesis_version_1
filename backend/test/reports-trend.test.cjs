@@ -208,3 +208,16 @@ test('c1: /sales-trend informa la fecha de corte y su zona horaria', async () =>
   assert.match(r.body.as_of.date, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(r.body.series.every(s => typeof s.open === 'boolean'));
 });
+test('R01: filtro opcional por categoría, parametrizado después de las fechas', async () => {
+  queries = []; nextRows = [];
+  await get('/reports/most-visited-products?from=2026-12-01&to=2026-12-16&category_id=cat-audio&limit=20');
+  assert.match(queries[0].sql, /p\.category_id = \?/);
+  assert.deepEqual(queries[0].params, ['2026-12-01', '2026-12-17', 'cat-audio', 20]);
+  queries = [];
+  await get('/reports/most-visited-products?from=2026-12-01&to=2026-12-16');
+  assert.doesNotMatch(queries[0].sql, /p\.category_id = \?/);
+  queries = [];
+  const r = await get('/reports/most-visited-products?category_id=' + 'x'.repeat(51));
+  assert.equal(r.status, 400);
+  assert.equal(queries.length, 0);
+});

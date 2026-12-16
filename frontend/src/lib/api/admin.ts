@@ -370,12 +370,14 @@ export async function updateOrderStatus(id: string, status: string, note?: strin
 export async function getMostVisitedProducts(
   limit = 10,
   from?: string,
-  to?: string
+  to?: string,
+  categoryId?: string
 ): Promise<MostVisitedProduct[]> {
   const token = getAdminToken();
   const params = new URLSearchParams({ limit: String(limit) });
   if (from) params.set("from", from);
   if (to)   params.set("to", to);
+  if (categoryId) params.set("category_id", categoryId);
   const res = await fetch(
     `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}/reports/most-visited-products?${params}`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} }

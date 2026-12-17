@@ -6,10 +6,10 @@
 // activar/desactivar y eliminar.
 // =============================================
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Plus, Trash2, Loader2, AlertCircle, ToggleLeft, ToggleRight } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, Loader2, AlertCircle, ToggleLeft, ToggleRight, CheckCircle2, X } from "lucide-react";
 import {
   getAdminProduct,
   updateProduct,
@@ -63,6 +63,23 @@ export default function EditProductPage() {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  // Aviso flotante abajo a la derecha: queda a la vista aunque el admin
+  // esté al final del formulario, y no mueve el contenido de la página.
+  const showSuccess = useCallback((msg: string) => {
+    if (successTimer.current) clearTimeout(successTimer.current);
+    setSuccess(msg);
+    successTimer.current = setTimeout(() => setSuccess(""), 4000);
+  }, []);
+  useEffect(() => () => {
+    if (successTimer.current) clearTimeout(successTimer.current);
+  }, []);
+  // Si hay un error, llevar la vista hasta el mensaje
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [error]);
 
   // -----------------------------------------------
   // Cargar producto y categorías al montar
@@ -178,8 +195,7 @@ export default function EditProductPage() {
         images: validImages,
       });
 
-      setSuccess("Producto actualizado correctamente");
-      setTimeout(() => setSuccess(""), 3000);
+      showSuccess("Cambios guardados correctamente");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al guardar los cambios");
     } finally {
@@ -196,8 +212,7 @@ export default function EditProductPage() {
     try {
       const result = await toggleProduct(productId);
       setIsActive(result.is_active);
-      setSuccess(`Producto ${result.is_active ? "activado" : "desactivado"}`);
-      setTimeout(() => setSuccess(""), 3000);
+      showSuccess(`Producto ${result.is_active ? "activado" : "desactivado"}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al cambiar el estado");
     } finally {
@@ -305,14 +320,27 @@ export default function EditProductPage() {
 
       {/* Mensajes de estado */}
       {error && (
-        <div className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+        <div ref={errorRef} className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
           <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-red-700">{error}</p>
         </div>
       )}
       {success && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
-          <p className="text-sm text-emerald-700 font-medium">{success}</p>
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-white border border-emerald-200 shadow-dropdown rounded-xl pl-4 pr-2 py-3 motion-safe:animate-slide-up"
+        >
+          <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0" aria-hidden="true" />
+          <p className="text-sm text-slate-800 font-medium">{success}</p>
+          <button
+            type="button"
+            onClick={() => setSuccess("")}
+            aria-label="Cerrar aviso"
+            className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
         </div>
       )}
 

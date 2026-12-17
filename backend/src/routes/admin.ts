@@ -5,7 +5,8 @@
 // =============================================
 
 import { Router, Request, Response, NextFunction } from "express";
-import { randomUUID } from "crypto";
+import { randomUUID, randomBytes } from "crypto";
+import bcrypt from "bcryptjs";
 import type { RowDataPacket } from "mysql2";
 import db from "../db/database";
 import { classificationInput, saveClassification, attachClassification } from "../services/productClassification";
@@ -107,8 +108,9 @@ interface ImageInput {
 adminRouter.get("/users", async (_req, res) => {
   try {
     const [users] = await db.query<RowDataPacket[]>(
-      `SELECT id, email, first_name, last_name, phone, role, created_at, updated_at
+      `SELECT id, email, first_name, last_name, phone, role, email_verified, created_at, updated_at
        FROM users
+       WHERE deleted_at IS NULL
        ORDER BY created_at DESC`
     );
 
@@ -192,8 +194,19 @@ adminRouter.put("/users/:id/role", async (req, res) => {
 
 // -----------------------------------------------
 // DELETE /admin/users/:id
-// Elimina un usuario (no puede eliminarse a sí mismo)
+// Da de baja un usuario (no puede eliminarse a sí mismo).
+// - Con pedidos en curso (pendiente, pagado, en preparación, listo o
+//   enviado) no se permite: primero hay que terminarlos o cancelarlos.
+// - Sin historial, se borra la cuenta.
+// - Con historial (pedidos terminados, reseñas, movimientos o auditoría),
+//   la cuenta se anonimiza: se borran sus datos personales, direcciones y
+//   avisos, deja de poder ingresar y los registros del negocio se conservan.
 // -----------------------------------------------
+class ActiveOrdersError extends Error {
+  constructor(public count: number) { super("active orders"); }
+}
+const ACTIVE_ORDER_STATUSES = "'pending','paid','processing','ready_to_ship','shipped'";
+
 adminRouter.delete("/users/:id", async (req, res) => {
   try {
     const { id } = req.params;
@@ -216,19 +229,57 @@ adminRouter.delete("/users/:id", async (req, res) => {
       );
       if (existing.length === 0) return false;
       if (existing[0]!.role === "admin" && admins.length <= 1) throw new LastAdminError();
-      await conn.query("DELETE FROM users WHERE id = ?", [id]);
+
+      const [active] = await conn.query<RowDataPacket[]>(
+        `SELECT COUNT(*) AS n FROM orders WHERE user_id = ? AND status IN (${ACTIVE_ORDER_STATUSES})`,
+        [id]
+      );
+      if (Number(active[0]?.n ?? 0) > 0) throw new ActiveOrdersError(Number(active[0]!.n));
+
+      const [refs] = await conn.query<RowDataPacket[]>(
+        `SELECT
+           (SELECT COUNT(*) FROM orders WHERE user_id = ?) +
+           (SELECT COUNT(*) FROM product_reviews WHERE user_id = ?) +
+           (SELECT COUNT(*) FROM stock_movements WHERE user_id = ?) +
+           (SELECT COUNT(*) FROM audit_logs WHERE user_id = ?) AS n`,
+        [id, id, id, id]
+      );
+      const hasHistory = Number(refs[0]?.n ?? 0) > 0;
+
+      if (hasHistory) {
+        // Contraseña inutilizable: un hash de un valor aleatorio que nadie conoce
+        const unusable = bcrypt.hashSync(randomBytes(32).toString("hex"), 10);
+        await conn.query(
+          `UPDATE users SET email = ?, first_name = 'Usuario', last_name = 'dado de baja', phone = NULL,
+             password = ?, role = 'customer', email_verified = 0, deleted_at = NOW(), updated_at = NOW()
+           WHERE id = ?`,
+          [`baja-${id}@usuario-eliminado.invalid`, unusable, id]
+        );
+        await conn.query("DELETE FROM addresses WHERE user_id = ?", [id]);
+        await conn.query("DELETE FROM auth_tokens WHERE user_id = ?", [id]);
+        await conn.query("DELETE FROM notifications WHERE user_id = ?", [id]);
+      } else {
+        await conn.query("DELETE FROM users WHERE id = ?", [id]);
+      }
       await logAudit({ action: "user_delete", entityType: "user", entityId: String(id), ...actorOf(req),
-        previous: { email: existing[0]!.email, role: existing[0]!.role } }, conn);
-      return true;
+        previous: { email: existing[0]!.email, role: existing[0]!.role },
+        next: { modo: hasHistory ? "anonimizado" : "eliminado" } }, conn);
+      return hasHistory ? "anonymized" : "deleted";
     });
     if (!found) {
       res.status(404).json({ error: "Usuario no encontrado" });
       return;
     }
-    res.json({ success: true });
+    res.json({ success: true, mode: found });
   } catch (error) {
     if (error instanceof LastAdminError) {
       res.status(409).json({ error: LAST_ADMIN_MESSAGE });
+      return;
+    }
+    if (error instanceof ActiveOrdersError) {
+      res.status(409).json({ error: error.count === 1
+        ? "El usuario tiene un pedido en curso. Podés darlo de baja cuando ese pedido se entregue o se cancele."
+        : `El usuario tiene ${error.count} pedidos en curso. Podés darlo de baja cuando se entreguen o se cancelen.` });
       return;
     }
     if ((error as { code?: string }).code === "ER_ROW_IS_REFERENCED_2") {

@@ -321,7 +321,7 @@ paymentsRouter.post("/create-order", castAuth, async (req, res) => {
 
     // ── 1. Obtener datos del usuario autenticado ──────────────────────────
     const [userRows] = await db.query<DbUser[]>(
-      "SELECT id, email, first_name, last_name FROM users WHERE id = ? LIMIT 1",
+      "SELECT id, email, first_name, last_name FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1",
       [authReq.user.userId]
     );
     const user = userRows[0];

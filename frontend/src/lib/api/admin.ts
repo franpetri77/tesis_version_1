@@ -127,9 +127,11 @@ export async function updateUserRole(
 /**
  * Elimina un usuario por ID
  */
-export async function deleteUser(id: string): Promise<void> {
+/** Da de baja un usuario. "anonymized" = tenía historial y se conservó sin datos personales. */
+export async function deleteUser(id: string): Promise<"deleted" | "anonymized"> {
   const token = getAdminToken();
-  await apiFetch(`/admin/users/${id}`, { method: "DELETE", token });
+  const res = await apiFetch<unknown>(`/admin/users/${id}`, { method: "DELETE", token }) as unknown as { mode?: "deleted" | "anonymized" };
+  return res.mode ?? "deleted";
 }
 
 // =============================================

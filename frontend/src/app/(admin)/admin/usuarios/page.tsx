@@ -9,7 +9,7 @@
 // =============================================
 
 import { useState, useEffect } from "react";
-import { Users, AlertCircle, Loader2, ShieldCheck, UserCircle, Eye } from "lucide-react";
+import { Users, AlertCircle, Loader2, ShieldCheck, UserCircle, Eye, CheckCircle2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { adminButton } from "@/components/admin/adminUi";
 import { formatDate } from "@/lib/utils/format";
@@ -52,6 +52,7 @@ export default function AdminUsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   // Estado para el cambio de rol inline: { [userId]: selectedRole }
   const [editingRole, setEditingRole] = useState<Record<string, UserRole>>({});
@@ -128,15 +129,21 @@ export default function AdminUsersPage() {
   // -----------------------------------------------
   async function handleDelete(user: User) {
     const confirmed = window.confirm(
-      `¿Estás seguro de eliminar al usuario "${user.first_name} ${user.last_name}" (${user.email})?\nEsta acción no se puede deshacer.`
+      `¿Dar de baja a "${user.first_name} ${user.last_name}" (${user.email})?\n\n` +
+      "Si tiene pedidos terminados u otros registros, se conservan pero sin sus datos personales. " +
+      "Si tiene un pedido en curso, primero hay que entregarlo o cancelarlo.\n\nEsta acción no se puede deshacer."
     );
     if (!confirmed) return;
 
     setDeletingId(user.id);
     setError("");
+    setNotice("");
     try {
-      await deleteUser(user.id);
+      const mode = await deleteUser(user.id);
       setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      setNotice(mode === "anonymized"
+        ? "Cuenta dada de baja. Sus pedidos y registros se conservan sin datos personales."
+        : "Cuenta eliminada.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al eliminar el usuario");
     } finally {
@@ -161,6 +168,13 @@ export default function AdminUsersPage() {
           <Users className="w-5 h-5 text-slate-500" />
         </div>
       </div>
+
+      {notice && (
+        <div role="status" className="flex items-start gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-sm text-emerald-800">{notice}</p>
+        </div>
+      )}
 
       {/* Mensaje de error */}
       {error && (
@@ -241,6 +255,11 @@ export default function AdminUsersPage() {
                       {/* Email */}
                       <td className="px-4 py-2 text-slate-500 text-xs">
                         <span className="block truncate" title={user.email}>{user.email}</span>
+                        {user.role === "customer" && user.email_verified === 0 && (
+                          <span className="mt-0.5 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                            Correo sin verificar
+                          </span>
+                        )}
                       </td>
 
                       {/* Rol: el selector reemplaza al badge en el mismo lugar */}

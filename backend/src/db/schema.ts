@@ -468,6 +468,15 @@ export async function initSchema(pool: Pool): Promise<void> {
       );
     }
 
+    // Baja de usuarios con historial: la cuenta se anonimiza y queda marcada.
+    const [deletedCol] = await conn.query(
+      `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'deleted_at'`
+    );
+    if ((deletedCol as unknown[]).length === 0) {
+      await conn.query("ALTER TABLE users ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL");
+    }
+
     // P2: NULL identifica pedidos históricos que nunca reservaron stock.
     for (const column of ["stock_reserved_at", "stock_released_at", "payment_expires_at"]) {
       const [existing] = await conn.query(

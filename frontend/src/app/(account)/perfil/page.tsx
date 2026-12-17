@@ -8,7 +8,8 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, AlertCircle } from "lucide-react";
+import { CheckCircle2, AlertCircle, MailWarning } from "lucide-react";
+import { resendVerification } from "@/lib/api/auth";
 import { useAuthStore } from "@/stores/authStore";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -19,6 +20,20 @@ export default function ProfilePage() {
   const router = useRouter();
   const { user, isAuthenticated, setUser } = useAuthStore();
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [resendState, setResendState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [resendError, setResendError] = useState("");
+
+  async function handleResend() {
+    if (!user) return;
+    setResendState("sending");
+    try {
+      await resendVerification(user.email);
+      setResendState("sent");
+    } catch (err) {
+      setResendError(err instanceof Error && !(err instanceof TypeError) && err.message ? err.message : "No pudimos enviar el correo. Probá de nuevo en unos minutos.");
+      setResendState("error");
+    }
+  }
 
   const [form, setForm] = useState({
     first_name: "",
@@ -62,7 +77,7 @@ export default function ProfilePage() {
       .then((body: { data: User } | null) => {
         if (!body?.data) return;
         setPendingEmail(body.data.pending_email ?? null);
-        if (body.data.email !== user?.email) setUser(body.data);
+        if (body.data.email !== user?.email || body.data.email_verified !== user?.email_verified) setUser(body.data);
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,6 +129,27 @@ export default function ProfilePage() {
           Actualizá tus datos personales
         </p>
       </div>
+
+      {/* Aviso de correo sin verificar (sólo clientes: el personal no verifica desde la tienda) */}
+      {user.role === "customer" && user.email_verified === 0 && (
+        <div role="status" className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <div className="flex items-start gap-2.5 flex-1">
+            <MailWarning className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-sm text-amber-900">
+              {resendState === "sent"
+                ? <>Te enviamos un nuevo enlace a <strong className="font-semibold">{user.email}</strong>. Revisá también la carpeta de correo no deseado.</>
+                : resendState === "error"
+                  ? resendError
+                  : <>Tu correo todavía no está verificado. Abrí el enlace que te enviamos a <strong className="font-semibold">{user.email}</strong>.</>}
+            </p>
+          </div>
+          {resendState !== "sent" && (
+            <Button type="button" variant="secondary" size="sm" className="shrink-0 whitespace-nowrap" isLoading={resendState === "sending"} onClick={handleResend}>
+              Reenviar correo
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Card de formulario */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-card p-6">

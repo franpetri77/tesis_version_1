@@ -506,7 +506,7 @@ authRouter.get("/me", requireAuth, async (req, res) => {
 
   try {
     const [rows] = await db.query<DbUser[]>(
-      "SELECT id, email, first_name, last_name, phone, role, email_verified, created_at, updated_at FROM users WHERE id = ?",
+      "SELECT id, email, first_name, last_name, phone, role, email_verified, created_at, updated_at FROM users WHERE id = ? AND deleted_at IS NULL",
       [userId]
     );
     const user = rows[0];
